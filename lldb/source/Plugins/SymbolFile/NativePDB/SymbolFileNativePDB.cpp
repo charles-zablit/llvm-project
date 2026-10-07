@@ -203,6 +203,26 @@ static std::string GetClangQualifiedName(llvm::StringRef name) {
   return result;
 }
 
+/// CodeView spells template arguments like MSVC, "Foo<char,Foo<int> >", while
+/// Clang and DWARF, and so the names users look up, say "Foo<char, Foo<int> >".
+/// Drop the spaces around template argument punctuation so that both spellings
+/// compare equal.
+static ConstString NormalizeTemplateSpacing(ConstString name) {
+  llvm::StringRef str = name.GetStringRef();
+  if (!str.contains('<'))
+    return name;
+  auto is_punct = [](char c) { return c == '<' || c == '>' || c == ','; };
+  std::string result;
+  result.reserve(str.size());
+  for (size_t i = 0; i < str.size(); ++i) {
+    if (str[i] == ' ' && ((!result.empty() && is_punct(result.back())) ||
+                          (i + 1 < str.size() && is_punct(str[i + 1]))))
+      continue;
+    result += str[i];
+  }
+  return ConstString(result);
+}
+
 // See llvm::codeview::TypeIndex::simpleTypeName as well as strForPrimitiveTi
 // from the original pdbdump:
 // https://github.com/microsoft/microsoft-pdb/blob/805655a28bd8198004be2ac27e6e0290121a5e89/pdbdump/pdbdump.cpp#L1896-L1974
@@ -2609,18 +2629,26 @@ void SymbolFileNativePDB::FindTypes(const lldb_private::TypeQuery &query,
 
   BuildParentMap();
 
+  // Compare tag type names regardless of how the template arguments are
+  // spaced.
+  TypeQuery normalized_query = query;
+  for (CompilerContext &ctx : normalized_query.GetContextRef())
+    ctx.name = NormalizeTemplateSpacing(ctx.name);
+
   // We can't query for the full name because the type might reside
   // in an anonymous namespace. Search for the basename in our map and check the
   // matching types afterwards.
   std::vector<uint32_t> matches;
-  m_type_base_names.GetValues(query.GetTypeBasename(), matches);
+  m_type_base_names.GetValues(normalized_query.GetTypeBasename(), matches);
 
   for (uint32_t match_idx : matches) {
     std::vector context = GetContextForType(TypeIndex(match_idx));
     if (context.empty())
       continue;
+    for (CompilerContext &ctx : context)
+      ctx.name = NormalizeTemplateSpacing(ctx.name);
 
-    if (query.ContextMatches(context)) {
+    if (normalized_query.ContextMatches(context)) {
       TypeSP type_sp = GetOrCreateType(TypeIndex(match_idx));
       if (!type_sp)
         continue;
@@ -3440,7 +3468,8 @@ void SymbolFileNativePDB::BuildParentMap() {
       indices.full = *ti;
 
       auto base_name = MSVCUndecoratedNameParser::DropScope(tag.name());
-      m_type_base_names.Append(ConstString(base_name), ti->getIndex());
+      m_type_base_names.Append(NormalizeTemplateSpacing(ConstString(base_name)),
+                               ti->getIndex());
     }
 
     if (indices.full != TypeIndex::None() &&
