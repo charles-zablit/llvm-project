@@ -524,14 +524,28 @@ void CodeViewDebug::maybeRecordLocation(const DebugLoc &DL,
   if (!Scope)
     return;
 
+  // Code that doesn't belong to any source line, like line 0 in DWARF, gets
+  // the line number MSVC uses for it, which debuggers don't stop on. In an
+  // inline site it would turn into a huge line delta; keep the previous line
+  // there instead. Artificial functions, like the ones that carry the message
+  // of __builtin_verbose_trap, keep line 0.
+  unsigned Line = DL.getLine();
+  unsigned Col = DL.getCol();
+  if (Line == 0 && !DL->getScope()->getSubprogram()->isArtificial()) {
+    if (DL->getInlinedAt())
+      return;
+    Line = LineInfo::NeverStepIntoLineNumber;
+    Col = 0;
+  }
+
   // Skip this line if it is longer than the maximum we can record.
-  LineInfo LI(DL.getLine(), DL.getLine(), /*IsStatement=*/true);
-  if (LI.getStartLine() != DL.getLine() || LI.isAlwaysStepInto() ||
-      LI.isNeverStepInto())
+  LineInfo LI(Line, Line, /*IsStatement=*/true);
+  if (LI.getStartLine() != Line ||
+      (DL.getLine() != 0 && (LI.isAlwaysStepInto() || LI.isNeverStepInto())))
     return;
 
-  ColumnInfo CI(DL.getCol(), /*EndColumn=*/0);
-  if (CI.getStartColumn() != DL.getCol())
+  ColumnInfo CI(Col, /*EndColumn=*/0);
+  if (CI.getStartColumn() != Col)
     return;
 
   if (!CurFn->HaveLineInfo)
@@ -565,7 +579,7 @@ void CodeViewDebug::maybeRecordLocation(const DebugLoc &DL,
     addLocIfNotPresent(CurFn->ChildSites, Loc);
   }
 
-  OS.emitCVLocDirective(FuncId, FileId, DL.getLine(), DL.getCol(),
+  OS.emitCVLocDirective(FuncId, FileId, Line, Col,
                         /*PrologueEnd=*/false, /*IsStmt=*/false,
                         DL->getFilename(), SMLoc());
 }
@@ -3562,25 +3576,6 @@ void CodeViewDebug::endFunctionImpl(const MachineFunction *MF) {
   CurFn = nullptr;
 }
 
-// Usable locations are valid with non-zero line numbers, or artificial
-// subprograms because they are associated to the corresponding line within the
-// inlined callee.
-//
-// A line number of zero corresponds to optimized code that doesn't have a
-// distinct source location.
-//
-// In this case, we try to use the previous or next source location depending on
-// the context.
-static bool isUsableDebugLoc(DebugLoc DL) {
-  if (!DL)
-    return false;
-  if (DL.getLine() != 0)
-    return true;
-  if (const DILocalScope *Scope = DL->getScope())
-    return Scope->getSubprogram()->isArtificial();
-  return false;
-}
-
 void CodeViewDebug::beginInstruction(const MachineInstr *MI) {
   DebugHandlerBase::beginInstruction(MI);
 
@@ -3606,14 +3601,15 @@ void CodeViewDebug::beginInstruction(const MachineInstr *MI) {
   // END SWIFT
 
   // If the first instruction of a new MBB has no location, find the first
-  // instruction with a location and use that.
+  // instruction with a location and use that. Line 0 is a location: it marks
+  // code without a source line, and must not take the line that follows it.
   DebugLoc DL = MI->getDebugLoc();
-  if (!isUsableDebugLoc(DL) && MI->getParent() != PrevInstBB) {
+  if (!DL && MI->getParent() != PrevInstBB) {
     for (const auto &NextMI : *MI->getParent()) {
       if (NextMI.isDebugInstr())
         continue;
       DL = NextMI.getDebugLoc();
-      if (isUsableDebugLoc(DL))
+      if (DL)
         break;
     }
     // FIXME: Handle the case where the BB has no valid locations. This would
@@ -3621,8 +3617,9 @@ void CodeViewDebug::beginInstruction(const MachineInstr *MI) {
   }
   PrevInstBB = MI->getParent();
 
-  // If we still don't have a debug location, don't record a location.
-  if (!isUsableDebugLoc(DL))
+  // If we still don't have a debug location, don't record a location. A line 0
+  // location is recorded as hidden code.
+  if (!DL)
     return;
 
   maybeRecordLocation(DL, Asm->MF);
