@@ -3,7 +3,8 @@
 
 // RUN: %clang_cl --target=x86_64-windows-msvc -Od -GS- -std:c++20 -Z7 -c /Fo%t.obj -- %s
 // RUN: lld-link -debug:full -nodefaultlib -entry:main %t.obj -out:%t.exe -pdb:%t.pdb
-// RUN: lldb-test symbols --dump-ast %t.exe | FileCheck %s
+// RUN: lldb-test symbols --dump-ast %t.exe | FileCheck %s --check-prefix=AST
+// RUN: lldb-test symbols --dump-clang-ast %t.exe | FileCheck %s
 
 class Foo {
 public:
@@ -32,14 +33,19 @@ int main() {
   return 0;
 }
 
-// CHECK:      namespace `public: void __cdecl Foo::fun(void)'::`1' {
-// CHECK-NEXT:     class <lambda_1> {
-// CHECK-NEXT:         int operator()() const;
-// CHECK-NEXT:         Foo *__this;
-// CHECK-NEXT:     };
-// CHECK-NEXT:     class <lambda_2> {
-// CHECK-NEXT:         int operator()();
-// CHECK-NEXT:         int local;
-// CHECK-NEXT:     };
-// CHECK-NEXT: }
+// The lambdas are declared in Foo::fun, as with DWARF, so the AST dump of the
+// translation unit doesn't show them.
+// AST:      class Foo {
+// AST-NEXT:     void fun();
+// AST-NEXT:     int a;
+// AST-NEXT:     int b;
+// AST-NEXT: };
 
+// CHECK:      CXXRecordDecl {{.*}} class <lambda_1> definition
+// CHECK:      CXXMethodDecl {{.*}} operator() 'int () const'
+// CHECK-NEXT:   AsmLabelAttr
+// CHECK-NEXT: FieldDecl {{.*}} __this 'Foo *'
+// CHECK:      CXXRecordDecl {{.*}} class <lambda_2> definition
+// CHECK:      CXXMethodDecl {{.*}} operator() 'int ()'
+// CHECK-NEXT:   AsmLabelAttr
+// CHECK-NEXT: FieldDecl {{.*}} local 'int'

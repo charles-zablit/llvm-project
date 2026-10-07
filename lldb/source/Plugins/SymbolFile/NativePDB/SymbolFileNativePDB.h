@@ -143,6 +143,11 @@ public:
 
   std::optional<PdbCompilandSymId> FindSymbolScope(PdbCompilandSymId id);
 
+  /// The S_UDT that declares the function-local tag type \p ti in the scope
+  /// of its function, if there is one.
+  std::optional<PdbCompilandSymId>
+  FindLocalTagUdt(llvm::codeview::TypeIndex ti);
+
   /// Find the mangled name for a function
   ///
   /// \param id A symbol ID of a S_LPROC32/S_GPROC32 record
@@ -385,12 +390,14 @@ private:
   lldb_private::UniqueCStringMap<uint32_t> m_type_base_names;
   /// typedef basename -> Global ID(s) of its S_UDT
   lldb_private::UniqueCStringMap<uint32_t> m_typedef_base_names;
-  /// Index the typedefs declared in functions, which are S_UDT records in
-  /// the module streams.
+  /// Index the typedefs and tag types declared in functions, which are S_UDT
+  /// records in the module streams.
   void CacheLocalTypedefNames();
   bool m_cached_local_typedef_names = false;
   /// local typedef basename -> UID(s) of its S_UDT
   lldb_private::UniqueCStringMap<uint64_t> m_local_typedef_base_names;
+  /// best decl of a local tag type -> its S_UDT
+  llvm::DenseMap<llvm::codeview::TypeIndex, PdbCompilandSymId> m_local_tag_udts;
 
   /// Qualified name of a scope of a typedef -> Global ID of a typedef in it.
   llvm::StringMap<uint32_t> m_typedef_scopes;

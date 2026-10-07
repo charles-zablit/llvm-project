@@ -179,6 +179,28 @@ PdbAstBuilderClang::CreateDeclInfoForType(const TagRecord &record,
   SymbolFileNativePDB *pdb = static_cast<SymbolFileNativePDB *>(
       m_clang.GetSymbolFile()->GetBackingSymbolFile());
 
+  // A function-local type belongs in its function, as SymbolFileDWARF puts it
+  // in the decl context of its DW_TAG_subprogram. The S_UDT that declares it
+  // in the scope of the function tells which one that is.
+  if (record.isScoped()) {
+    if (std::optional<PdbCompilandSymId> udt = pdb->FindLocalTagUdt(ti)) {
+      if (clang::DeclContext *context = GetParentClangDeclContext(*udt)) {
+        std::string uname(MSVCUndecoratedNameParser::DropScope(record.Name));
+        if (record.hasUniqueName()) {
+          llvm::ms_demangle::Demangler demangler;
+          std::string_view sv(record.UniqueName.begin(),
+                              record.UniqueName.size());
+          llvm::ms_demangle::TagTypeNode *ttn =
+              demangler.parseTagUniqueName(sv);
+          if (!demangler.Error)
+            uname = ttn->QualifiedName->getUnqualifiedIdentifier()->toString(
+                llvm::ms_demangle::OF_NoTagSpecifier);
+        }
+        return {context, uname};
+      }
+    }
+  }
+
   // FIXME: Move this to GetDeclContextContainingUID.
   if (!record.hasUniqueName())
     return CreateDeclInfoForUndecoratedName(record.Name);

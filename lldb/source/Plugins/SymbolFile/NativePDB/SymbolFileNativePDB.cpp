@@ -2710,14 +2710,30 @@ void SymbolFileNativePDB::CacheLocalTypedefNames() {
         llvm::consumeError(udt_or_err.takeError());
         continue;
       }
-      if (!IsTypedefUdt(*udt_or_err))
+      if (!IsTypedefUdt(*udt_or_err)) {
+        if (!udt_or_err->Type.isSimple())
+          m_local_tag_udts.try_emplace(
+              GetBestPossibleDecl(PdbTypeSymId(udt_or_err->Type), *m_index)
+                  .index,
+              PdbCompilandSymId(modi, iter.offset()));
         continue;
+      }
       m_local_typedef_base_names.Append(
           ConstString(MSVCUndecoratedNameParser::DropScope(udt_or_err->Name)),
           toOpaqueUid(PdbCompilandSymId(modi, iter.offset())));
     }
   }
   m_local_typedef_base_names.Sort(std::less<uint64_t>());
+}
+
+std::optional<PdbCompilandSymId>
+SymbolFileNativePDB::FindLocalTagUdt(TypeIndex ti) {
+  CacheLocalTypedefNames();
+  auto it = m_local_tag_udts.find(
+      GetBestPossibleDecl(PdbTypeSymId(ti), *m_index).index);
+  if (it == m_local_tag_udts.end())
+    return std::nullopt;
+  return it->second;
 }
 
 std::vector<CompilerContext>

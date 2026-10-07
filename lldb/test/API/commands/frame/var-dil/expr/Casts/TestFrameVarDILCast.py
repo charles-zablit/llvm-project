@@ -13,6 +13,8 @@ import time
 
 
 class TestFrameVarDILCast(TestBase):
+    TEST_WITH_PDB_DEBUG_INFO = True
+
     def test_type_cast(self):
         self.build()
         (target, process, thread, bkpt) = lldbutil.run_to_source_breakpoint(

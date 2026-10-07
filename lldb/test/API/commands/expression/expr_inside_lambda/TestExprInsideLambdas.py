@@ -115,33 +115,18 @@ class ExprInsideLambdaTestCase(TestBase):
         # Check access to outer top-level structure's members
         self.expectExprError(
             "class_var",
-            (
-                "use of undeclared identifier"
-                if self.getDebugInfo() == "pdb"
-                else (
-                    "use of non-static data member 'class_var' of 'Foo' from nested type"
-                )
-            ),
+            "use of non-static data member 'class_var' of 'Foo' from nested type",
         )
 
-        self.expectExprError(
-            "base_var",
-            (
-                "use of undeclared identifier"
-                if self.getDebugInfo() == "pdb"
-                else ("use of non-static data member 'base_var'")
-            ),
-        )
+        self.expectExprError("base_var", "use of non-static data member 'base_var'")
 
+        # CodeView names the class of a lambda "<lambda_N>".
+        lambda_class = (
+            "<lambda_1>" if self.getDebugInfo() == "pdb" else "(unnamed class)"
+        )
         self.expectExprError(
             "local_var",
-            (
-                "use of undeclared identifier"
-                if self.getDebugInfo() == "pdb"
-                else (
-                    "use of non-static data member 'local_var' of '(unnamed class)' from nested type 'LocalLambdaClass'"
-                )
-            ),
+            f"use of non-static data member 'local_var' of '{lambda_class}' from nested type 'LocalLambdaClass'",
         )
 
         # Inside non_capturing_method
