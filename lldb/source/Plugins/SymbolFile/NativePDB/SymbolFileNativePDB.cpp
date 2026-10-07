@@ -2027,6 +2027,14 @@ void SymbolFileNativePDB::ParseInlineSite(PdbCompilandSymId id,
     else
       next_file_offset = offset;
   };
+  uint16_t column = 0;
+  std::optional<uint16_t> next_column;
+  auto update_column = [&](uint32_t col) {
+    if (!code_offset_base || !cur_line_offset)
+      column = col;
+    else
+      next_column = col;
+  };
 
   for (auto &annot : inline_site.annotations()) {
     switch (annot.OpCode) {
@@ -2059,6 +2067,9 @@ void SymbolFileNativePDB::ParseInlineSite(PdbCompilandSymId id,
     case BinaryAnnotationsOpCode::ChangeFile:
       update_file_offset(annot.U1);
       break;
+    case BinaryAnnotationsOpCode::ChangeColumnStart:
+      update_column(annot.U1);
+      break;
     default:
       break;
     }
@@ -2081,6 +2092,10 @@ void SymbolFileNativePDB::ParseInlineSite(PdbCompilandSymId id,
         cur_line_offset = next_line_offset;
         next_line_offset = std::nullopt;
       }
+      if (next_column) {
+        column = *next_column;
+        next_column = std::nullopt;
+      }
       code_offset_base = is_terminal_entry ? std::nullopt : code_offset_end;
       code_offset_end = next_file_offset = std::nullopt;
     }
@@ -2092,7 +2107,7 @@ void SymbolFileNativePDB::ParseInlineSite(PdbCompilandSymId id,
         inline_site_sp->line_entries.push_back(line_entry);
       } else {
         LineTable::Entry line_entry(func_base + *code_offset_base,
-                                    decl_line + *cur_line_offset, 0,
+                                    decl_line + *cur_line_offset, column,
                                     file_offset, is_start_of_statement, false,
                                     is_prologue_end, false, false);
         inline_site_sp->line_entries.push_back(line_entry);

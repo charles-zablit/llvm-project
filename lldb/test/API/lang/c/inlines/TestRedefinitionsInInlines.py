@@ -7,6 +7,8 @@ from lldbsuite.test import lldbutil
 
 
 class TestRedefinitionsInInlines(TestBase):
+    TEST_WITH_PDB_DEBUG_INFO = True
+
     # https://github.com/llvm/llvm-project/issues/28219
     @skipIf(compiler="clang", compiler_version=["<", "3.5"])
     @skipIfWasm  # no expression evaluation
