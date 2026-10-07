@@ -1394,8 +1394,9 @@ void CodeViewDebug::calculateRanges(
       // can't represent these well in CodeView since S_LOCAL only works on
       // registers and memory locations. Instead, we will pretend this to be a
       // constant value to at least have it show up in the debugger.
+      // A constant for a fragment says nothing about the rest of the variable.
       auto Op = DVInst->getDebugOperand(0);
-      if (Op.isImm())
+      if (Op.isImm() && !DVInst->getDebugExpression()->isFragment())
         Var.ConstantValue = APSInt(APInt(64, Op.getImm()), false);
       continue;
     }

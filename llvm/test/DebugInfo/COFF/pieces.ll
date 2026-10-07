@@ -110,23 +110,32 @@
 ; ASM-NEXT: .Lfunc_end4:
 
 
+; The constant fragments of o don't make it an S_CONSTANT: the registers
+; holding it in the loop are still described.
 ; ASM-LABEL:  .short  4423                    # Record kind: S_GPROC32_ID
 ; ASM:        .asciz  "loop_csr"              # Function name
-; ASM:        .short	4359                    # Record kind: S_CONSTANT
-; ASM:      	.long	4099                      # Type
-; ASM:        .byte	0x00, 0x00                # Value
+; ASM:        .short  4414                    # Record kind: S_LOCAL
 ; ASM:        .asciz  "o"
+; ASM:        .cv_def_range {{.*}} subfield_reg, 24, 0
+; ASM:        .cv_def_range {{.*}} subfield_reg, 23, 4
 
 
 ; OBJ-LABEL: GlobalProcIdSym {
 ; OBJ:         Kind: S_GPROC32_ID (0x1147)
 ; OBJ:         DisplayName: loop_csr
 ; OBJ:       }
-; OBJ:       ConstantSym {
-; OBJ:         Kind: S_CONSTANT (0x1107)
-; OBJ:         Type: IntPair (0x1003)
-; OBJ:         Value: 0
-; OBJ:         Name: o
+; OBJ-NOT:   ConstantSym {
+; OBJ:       LocalSym {
+; OBJ:         Type: IntPair (0x1005)
+; OBJ:         VarName: o
+; OBJ:       }
+; OBJ:       DefRangeSubfieldRegisterSym {
+; OBJ:         Register: EDI (0x18)
+; OBJ:         OffsetInParent: 0
+; OBJ:       }
+; OBJ:       DefRangeSubfieldRegisterSym {
+; OBJ:         Register: ESI (0x17)
+; OBJ:         OffsetInParent: 4
 ; OBJ:       }
 ; OBJ:       ProcEnd {
 ; OBJ:       }
@@ -220,20 +229,22 @@
 
 ; ASM-LABEL:  .short  4423                    # Record kind: S_GPROC32_ID
 ; ASM:        .asciz  "bitpiece_spill"        # Function name
-; ASM:      	.short	4359                    # Record kind: S_CONSTANT
-; ASM:      	.long	4099                      # Type
-; ASM:      	.byte	0x00, 0x00                # Value
-; ASM:        .asciz  "o"                     # Name
+; ASM:        .short  4414                    # Record kind: S_LOCAL
+; ASM:        .asciz  "o"
 
 ; OBJ-LABEL: GlobalProcIdSym {
 ; OBJ:         Kind: S_GPROC32_ID (0x1147)
 ; OBJ:         DisplayName: bitpiece_spill
 ; OBJ:       }
-; OBJ:       ConstantSym {
-; OBJ:         Kind: S_CONSTANT (0x1107)
-; OBJ:         Type: IntPair (0x1003)
-; OBJ:         Value: 0
-; OBJ:         Name: o
+; OBJ-NOT:   ConstantSym {
+; OBJ:       LocalSym {
+; OBJ:         Type: IntPair (0x1005)
+; OBJ:         VarName: o
+; OBJ:       }
+; OBJ:       DefRangeRegisterRelSym {
+; OBJ:         BaseRegister: RSP (0x14F)
+; OBJ:         HasSpilledUDTMember: Yes
+; OBJ:         OffsetInParent: 4
 ; OBJ:       }
 ; OBJ:       ProcEnd {
 ; OBJ:       }
