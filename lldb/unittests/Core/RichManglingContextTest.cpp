@@ -53,6 +53,21 @@ TEST(RichManglingContextTest, FromCxxMethodName) {
     EXPECT_TRUE(CxxMethodRMC.FromCxxMethodName(ConstString("X")));
   }
 
+  // Constructors and destructors, as Mangled demangles MSVC names, and of a
+  // template specialization as the Itanium demangler spells it.
+  for (const char *name : {"ns::Foo::Foo(void)", "ns::Foo::~Foo(void)",
+                           "Bar<struct ns::Foo>::Bar<struct ns::Foo>(int)",
+                           "Bar<ns::Foo>::Bar(int)"}) {
+    RichManglingContext CxxMethodRMC;
+    EXPECT_TRUE(CxxMethodRMC.FromCxxMethodName(ConstString(name)));
+    EXPECT_TRUE(CxxMethodRMC.IsCtorOrDtor()) << name;
+  }
+  for (const char *name : {"int ns::Foo::Bar(void)", "int Foo(void)"}) {
+    RichManglingContext CxxMethodRMC;
+    EXPECT_TRUE(CxxMethodRMC.FromCxxMethodName(ConstString(name)));
+    EXPECT_FALSE(CxxMethodRMC.IsCtorOrDtor()) << name;
+  }
+
   // Construct with a function without a context.
   {
     RichManglingContext CxxMethodRMC;

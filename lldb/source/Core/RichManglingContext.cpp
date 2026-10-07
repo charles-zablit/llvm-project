@@ -70,9 +70,29 @@ bool RichManglingContext::IsCtorOrDtor() const {
   case ItaniumPartialDemangler:
     return m_ipd.isCtorOrDtor();
   case PluginCxxLanguage: {
-    // We can only check for destructors here.
     auto base_name = m_cxx_method_parser->GetBasename();
-    return base_name.starts_with("~");
+    if (base_name.starts_with("~"))
+      return true;
+    // A constructor is named like its class, the last scope of its context,
+    // with or without the template arguments of the class: "A::A" or
+    // "A<int>::A<int>" (MSVC) and "A<int>::A".
+    llvm::StringRef context = m_cxx_method_parser->GetContext();
+    int depth = 0;
+    size_t pos = context.size();
+    while (pos > 0) {
+      char c = context[pos - 1];
+      if (c == '>')
+        ++depth;
+      else if (c == '<')
+        --depth;
+      else if (depth == 0 && c == ':' && pos > 1 && context[pos - 2] == ':')
+        break;
+      --pos;
+    }
+    llvm::StringRef class_name = context.drop_front(pos);
+    llvm::StringRef template_name = class_name.substr(0, class_name.find('<'));
+    return !base_name.empty() &&
+           (base_name == class_name || base_name == template_name);
   }
   case None:
     return false;
