@@ -507,6 +507,11 @@ void CodeViewContext::encodeInlineLineTable(const MCAssembler &Asm,
   MCCVFunctionInfo::LineInfo LastSourceLoc, CurSourceLoc;
   LastSourceLoc.File = Frag.StartFileId;
   LastSourceLoc.Line = Frag.StartLineNum;
+  LastSourceLoc.Col = 0;
+
+  // Like the line table of the function, only record columns if there are any.
+  bool HaveColumns =
+      any_of(Locs, [](const MCCVLoc &Loc) { return Loc.getColumn() != 0; });
 
   MCCVFunctionInfo *SiteInfo = getCVFunctionInfo(Frag.SiteFuncId);
 
@@ -524,6 +529,7 @@ void CodeViewContext::encodeInlineLineTable(const MCAssembler &Asm,
     if (Loc.getFunctionId() == Frag.SiteFuncId) {
       CurSourceLoc.File = Loc.getFileNum();
       CurSourceLoc.Line = Loc.getLine();
+      CurSourceLoc.Col = Loc.getColumn();
     } else {
       auto I = SiteInfo->InlinedAtMap.find(Loc.getFunctionId());
       if (I != SiteInfo->InlinedAtMap.end()) {
@@ -546,13 +552,19 @@ void CodeViewContext::encodeInlineLineTable(const MCAssembler &Asm,
     }
 
     // Skip this .cv_loc if we have an open range and this isn't a meaningful
-    // source location update. The current table format does not support column
-    // info, so we can skip updates for those.
+    // source location update.
     if (HaveOpenRange && CurSourceLoc.File == LastSourceLoc.File &&
-        CurSourceLoc.Line == LastSourceLoc.Line)
+        CurSourceLoc.Line == LastSourceLoc.Line &&
+        (!HaveColumns || CurSourceLoc.Col == LastSourceLoc.Col))
       continue;
 
     HaveOpenRange = true;
+
+    // The column applies to the range that the code offset below starts.
+    if (HaveColumns && CurSourceLoc.Col != LastSourceLoc.Col) {
+      compressAnnotation(BinaryAnnotationsOpCode::ChangeColumnStart, Buffer);
+      compressAnnotation(CurSourceLoc.Col, Buffer);
+    }
 
     if (CurSourceLoc.File != LastSourceLoc.File) {
       unsigned FileOffset = static_cast<const MCConstantExpr *>(

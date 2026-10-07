@@ -64,14 +64,19 @@ Lfunc_end0:
 # PDB: S_GPROC32_ID {{.*}} `baz`
 # PDB: S_INLINESITE
 # PDB-NEXT: inlinee = 0x1003 (bar), parent = 0, end = 0
+# PDB-NEXT:   0905      ChangeColumnStart 5
 # PDB-NEXT:   0B08      code 0x8 (+0x8) line 0 (-0)
+# PDB-NEXT:   0903      ChangeColumnStart 3
 # PDB-NEXT:   0B27      code 0xF (+0x7) line 1 (+1)
+# PDB-NEXT:   0905      ChangeColumnStart 5
 # PDB-NEXT:   0602      line 2 (+1)
 # PDB-NEXT:   031E      code 0x2D (+0x1E)
 # PDB-NEXT:   0407      code end 0x34 (+0x7)
 # PDB: S_INLINESITE
 # PDB-NEXT: inlinee = 0x1004 (foo), parent = 0, end = 0
+# PDB-NEXT:    0907      ChangeColumnStart 7
 # PDB-NEXT:    0B0F      code 0xF (+0xF) line 0 (-0)
+# PDB-NEXT:    0905      ChangeColumnStart 5
 # PDB-NEXT:    0B2A      code 0x19 (+0xA) line 1 (+1)
 # PDB-NEXT:    0B26      code 0x1F (+0x6) line 2 (+1)
 # PDB-NEXT:    0B27      code 0x26 (+0x7) line 3 (+1)
@@ -132,8 +137,11 @@ Ltmp4:
 # CHECK:      PtrEnd: 0x0
 # CHECK:      Inlinee: bar (0x1003)
 # CHECK:      BinaryAnnotations [
+# CHECK-NEXT:   ChangeColumnStart: 5
 # CHECK-NEXT:   ChangeCodeOffsetAndLineOffset: {CodeOffset: 0x8, LineOffset: 0}
+# CHECK-NEXT:   ChangeColumnStart: 3
 # CHECK-NEXT:   ChangeCodeOffsetAndLineOffset: {CodeOffset: 0x7, LineOffset: 1}
+# CHECK-NEXT:   ChangeColumnStart: 5
 # CHECK-NEXT:   ChangeLineOffset: 1
 # CHECK-NEXT:   ChangeCodeOffset: 0x1E
 # CHECK-NEXT:   ChangeCodeLength: 0x7
@@ -150,7 +158,9 @@ Ltmp6:
 # CHECK:      PtrEnd: 0x0
 # CHECK:      Inlinee: foo (0x1004)
 # CHECK:      BinaryAnnotations [
+# CHECK-NEXT:   ChangeColumnStart: 7
 # CHECK-NEXT:   ChangeCodeOffsetAndLineOffset: {CodeOffset: 0xF, LineOffset: 0}
+# CHECK-NEXT:   ChangeColumnStart: 5
 # CHECK-NEXT:   ChangeCodeOffsetAndLineOffset: {CodeOffset: 0xA, LineOffset: 1}
 # CHECK-NEXT:   ChangeCodeOffsetAndLineOffset: {CodeOffset: 0x6, LineOffset: 1}
 # CHECK-NEXT:   ChangeCodeOffsetAndLineOffset: {CodeOffset: 0x7, LineOffset: 1}

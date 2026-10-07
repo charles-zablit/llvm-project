@@ -86,18 +86,24 @@
 ; OBJ:        InlineSiteSym {
 ; OBJ:          Inlinee: g (0x1002)
 ; OBJ:          BinaryAnnotations [
+; OBJ-NEXT:       ChangeColumnStart: 5
 ; OBJ-NEXT:       ChangeCodeOffsetAndLineOffset: {CodeOffset: 0x6, LineOffset: 1}
+; OBJ-NEXT:       ChangeColumnStart: 3
 ; OBJ-NEXT:       ChangeCodeOffsetAndLineOffset: {CodeOffset: 0x7, LineOffset: 1}
+; OBJ-NEXT:       ChangeColumnStart: 5
 ; OBJ-NEXT:       ChangeCodeOffsetAndLineOffset: {CodeOffset: 0x7, LineOffset: 1}
 ; OBJ-NEXT:       ChangeCodeLength: 0x7
+; OBJ-NEXT:       (Annotation Padding)
 ; OBJ-NEXT:     ]
 ; OBJ:        }
 
 ; OBJ:   InlineSiteSym {
 ; OBJ:     Inlinee: f (0x1003)
 ; OBJ:     BinaryAnnotations [
+; OBJ-NEXT:  ChangeColumnStart: 5
 ; OBJ-NEXT:  ChangeCodeOffsetAndLineOffset: {CodeOffset: 0xD, LineOffset: 1}
 ; OBJ-NEXT:  ChangeCodeLength: 0x7
+; OBJ-NEXT:  (Annotation Padding)
 ; OBJ-NEXT:]
 ; OBJ:   }
 ; OBJ:   InlineSiteEnd {
