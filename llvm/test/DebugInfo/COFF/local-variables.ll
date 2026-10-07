@@ -62,9 +62,10 @@
 ; ASM:         leaq    36(%rsp), %rcx
 ; ASM: [[else_end:\.Ltmp.*]]:
 ; ASM: .LBB0_3:                                # %if.end
-; ASM:         .cv_loc 0 1 17 1                # t.cpp:17:1
+; ASM:         .cv_loc 0 1 15732480 0          # t.cpp:15732480:0
 ; ASM:         callq   capture
 ; ASM:         nop
+; ASM:         .cv_loc 0 1 17 1                # t.cpp:17:1
 ; ASM:         addq    $56, %rsp
 ; ASM:         retq
 ; ASM: [[param_end:\.Ltmp.*]]:
