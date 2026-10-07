@@ -7,6 +7,8 @@ from lldbsuite.test.lldbtest import *
 
 
 class MixedLanguagesTestCase(TestBase):
+    TEST_WITH_PDB_DEBUG_INFO = True
+
     def test_language_of_frame(self):
         """Test that the language defaults to the language of the current frame."""
         self.build()
@@ -45,7 +47,10 @@ class MixedLanguagesTestCase(TestBase):
         # Run to BP at foo (in foo.cpp) and test that the language is C++.
         self.runCmd("breakpoint set -n foo")
         self.runCmd("continue")
-        self.expect("thread backtrace", substrs=["`::foo()", "lang=c++"])
+        # SymbolFileDWARF names an extern "C" function of a C++ compile unit
+        # "::foo()"; with PDB it has the name of its public symbol.
+        foo_name = "`foo" if self.getDebugInfo() == "pdb" else "`::foo()"
+        self.expect("thread backtrace", substrs=[foo_name, "lang=c++"])
         # Make sure we can evaluate an expression requiring C++11
         # (note: C++11 is enabled by default for C++).
         self.expect("expr foo != nullptr", patterns=["true"])

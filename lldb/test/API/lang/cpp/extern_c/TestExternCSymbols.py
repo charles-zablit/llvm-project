@@ -2,5 +2,8 @@ from lldbsuite.test import lldbinline
 from lldbsuite.test import decorators
 
 lldbinline.MakeInlineTest(
-    __file__, globals(), decorators=[decorators.skipIfWasm]  # no expression evaluation
+    __file__,
+    globals(),
+    decorators=[decorators.skipIfWasm],  # no expression evaluation
+    test_with_pdb_debug_info=True,
 )

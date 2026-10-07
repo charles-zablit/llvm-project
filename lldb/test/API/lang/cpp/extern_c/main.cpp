@@ -8,9 +8,10 @@ extern "C"
 
 int foo()
 {
+  // With PDB, an extern "C" function only has the name of its public symbol.
   puts("foo"); //% self.expect("image lookup -va $pc",
-  //%                          substrs=[' name = "::foo()"',
-  //%                                   ' mangled = "foo"'])
+  //%   substrs=([' name = "foo"'] if self.getDebugInfo() == "pdb" else
+  //%            [' name = "::foo()"', ' mangled = "foo"']))
   return 2;
 }
 
