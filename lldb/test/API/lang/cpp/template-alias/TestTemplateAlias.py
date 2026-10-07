@@ -25,8 +25,11 @@ class TestTemplateAlias(TestBase):
 
     @skipIf(compiler="clang", compiler_version=["<", "21"])
     @skipIf(compiler=no_match("clang"))
+    # CodeView has no template parameters, so with PDB the names keep their
+    # template arguments.
     @expectedFailureAll(
-        bugnumber="LLDB doesn't reconstruct template alias names from template parameters"
+        debug_info=no_match(["pdb"]),
+        bugnumber="LLDB doesn't reconstruct template alias names from template parameters",
     )
     def test_tag_alias_simple(self):
         self.do_test(
