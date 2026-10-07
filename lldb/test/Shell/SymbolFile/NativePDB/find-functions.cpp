@@ -30,21 +30,21 @@
 // RUN: lldb-test symbols --find=function --name=Struct::simple_method --function-flags=method %t.exe \
 // RUN:     | FileCheck %s --check-prefix=FIND-SIMPLE
 // RUN: lldb-test symbols --find=function --name=Struct::simple_method --function-flags=base %t.exe \
-// RUN:     | FileCheck %s --check-prefix=FIND-SIMPLE
+// RUN:     | FileCheck %s --check-prefix=FIND-NO-FUNCTION
 
 // RUN: lldb-test symbols --find=function --name=Struct::virtual_method --function-flags=full %t.exe \
 // RUN:     | FileCheck %s --check-prefix=FIND-VIRTUAL
 // RUN: lldb-test symbols --find=function --name=Struct::virtual_method --function-flags=method %t.exe \
 // RUN:     | FileCheck %s --check-prefix=FIND-VIRTUAL
 // RUN: lldb-test symbols --find=function --name=Struct::virtual_method --function-flags=base %t.exe \
-// RUN:     | FileCheck %s --check-prefix=FIND-VIRTUAL
+// RUN:     | FileCheck %s --check-prefix=FIND-NO-FUNCTION
 
 // RUN: lldb-test symbols --find=function --name=Struct::static_method --function-flags=full %t.exe \
 // RUN:     | FileCheck %s --check-prefix=FIND-STATIC-METHOD
 // RUN: lldb-test symbols --find=function --name=Struct::static_method --function-flags=method %t.exe \
-// RUN:     | FileCheck %s --check-prefix=FIND-NO-FUNCTION
-// RUN: lldb-test symbols --find=function --name=Struct::static_method --function-flags=base %t.exe \
 // RUN:     | FileCheck %s --check-prefix=FIND-STATIC-METHOD
+// RUN: lldb-test symbols --find=function --name=Struct::static_method --function-flags=base %t.exe \
+// RUN:     | FileCheck %s --check-prefix=FIND-NO-FUNCTION
 
 // RUN: lldb-test symbols --find=function --name=Struct::overloaded_method --function-flags=full %t.exe \
 // RUN:     | FileCheck %s --check-prefix=FIND-OVERLOAD-FULL
@@ -144,14 +144,8 @@ int main(int argc, char **argv) {
 // FIND-OVERLOAD-FULL-DAG: FuncType: id = {{.*}}, compiler_type = "int (char)"
 // FIND-OVERLOAD-FULL-DAG: FuncType: id = {{.*}}, compiler_type = "int (char, int, ...)"
 
-// FIND-OVERLOAD-BASE-DAG: Function: id = {{.*}}, name = "{{.*}}Struct::overloaded_method{{.*}}"
-// FIND-OVERLOAD-BASE-DAG: FuncType: id = {{.*}}, compiler_type = "int (void)"
-// FIND-OVERLOAD-BASE-DAG: FuncType: id = {{.*}}, compiler_type = "int (char)"
-// FIND-OVERLOAD-BASE-DAG: FuncType: id = {{.*}}, compiler_type = "int (char, int, ...)"
-// FIND-OVERLOAD-BASE-DAG: Function: id = {{.*}}, name = "int Class::overloaded_method(bool)"
-// FIND-OVERLOAD-BASE-DAG: FuncType: id = {{.*}}, compiler_type = "_Bool (void)"
-// FIND-OVERLOAD-BASE-DAG: FuncType: id = {{.*}}, compiler_type = "_Bool (int)"
-// FIND-OVERLOAD-BASE-DAG: FuncType: id = {{.*}}, compiler_type = "int (_Bool)"
+// Like with DWARF, a lookup by base name doesn't find member functions.
+// FIND-OVERLOAD-BASE: Found 2 functions
 // FIND-OVERLOAD-BASE-DAG: Function: id = {{.*}}, name = "char overloaded_method(void)"
 // FIND-OVERLOAD-BASE-DAG: Function: id = {{.*}}, name = "char overloaded_method(int)"
 // FIND-OVERLOAD-BASE-DAG: FuncType: id = {{.*}}, compiler_type = "char (void)"
@@ -161,6 +155,9 @@ int main(int argc, char **argv) {
 // FIND-OVERLOAD-METHOD-DAG: Function: id = {{.*}}, name = "{{.*}}Struct::overloaded_method{{.*}}"
 // FIND-OVERLOAD-METHOD-DAG: FuncType: id = {{.*}}, compiler_type = "int (void)"
 // FIND-OVERLOAD-METHOD-DAG: FuncType: id = {{.*}}, compiler_type = "int (char)"
+// FIND-OVERLOAD-METHOD-DAG: FuncType: id = {{.*}}, compiler_type = "int (char, int, ...)"
 // FIND-OVERLOAD-METHOD-DAG: Function: id = {{.*}}, name = "bool Class::overloaded_method(void)"
 // FIND-OVERLOAD-METHOD-DAG: FuncType: id = {{.*}}, compiler_type = "_Bool (void)"
 // FIND-OVERLOAD-METHOD-DAG: FuncType: id = {{.*}}, compiler_type = "_Bool (int)"
+// FIND-OVERLOAD-METHOD-DAG: Function: id = {{.*}}, name = "int Class::overloaded_method(bool)"
+// FIND-OVERLOAD-METHOD-DAG: FuncType: id = {{.*}}, compiler_type = "int (_Bool)"

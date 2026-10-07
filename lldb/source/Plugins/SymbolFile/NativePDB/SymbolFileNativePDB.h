@@ -13,6 +13,7 @@
 #include "lldb/Symbol/SymbolFile.h"
 
 #include "llvm/ADT/DenseMap.h"
+#include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/StringMap.h"
 #include "llvm/DebugInfo/CodeView/CVRecord.h"
 #include "llvm/DebugInfo/CodeView/SymbolRecord.h"
@@ -409,8 +410,10 @@ private:
   lldb_private::UniqueCStringMap<uint32_t> m_func_full_names;
   /// basename -> Global ID(s)
   lldb_private::UniqueCStringMap<uint32_t> m_func_base_names;
-  /// method basename -> Global ID(s)
+  /// method basename -> Global ID(s), for static member functions too
   lldb_private::UniqueCStringMap<uint32_t> m_func_method_names;
+  /// Global IDs of the member functions, static or not, in m_func_base_names.
+  llvm::DenseSet<uint32_t> m_func_member_ids;
 
   /// inlined function basename/full name -> UID(s) of its S_INLINESITEs
   bool m_cached_inline_site_names = false;

@@ -2325,18 +2325,11 @@ void SymbolFileNativePDB::CacheGlobalBaseNames() {
     m_func_base_names.Append(ConstString(basename), gid);
     m_func_full_names.Append(ConstString(proc.Name), gid);
 
-    // To see if this is a member function, check the type.
-    auto type = m_index->tpi().getType(proc.FunctionType);
-    if (type.kind() == LF_MFUNCTION) {
-      MemberFunctionRecord mfr;
-      if (auto err = TypeDeserializer::deserializeAs<MemberFunctionRecord>(
-              type, mfr)) {
-        LLDB_LOG_ERROR(
-            GetLog(LLDBLog::Symbols), std::move(err),
-            "Failed to deserialize MemberFunctionRecord record ({1}): {0}",
-            proc.FunctionType);
-      } else if (!mfr.getThisType().isNoneType())
-        m_func_method_names.Append(ConstString(basename), gid);
+    // To see if this is a member function, check the type. Like
+    // SymbolFileDWARF, count static member functions as methods too.
+    if (m_index->tpi().getType(proc.FunctionType).kind() == LF_MFUNCTION) {
+      m_func_member_ids.insert(gid);
+      m_func_method_names.Append(ConstString(basename), gid);
     }
   }
 
@@ -2432,12 +2425,15 @@ void SymbolFileNativePDB::FindFunctions(
   CacheGlobalBaseNames();
 
   std::set<uint32_t> resolved_ids; // avoid duplicate lookups
-  auto resolve_from = [&](UniqueCStringMap<uint32_t> &Names) {
+  auto resolve_from = [&](UniqueCStringMap<uint32_t> &Names,
+                          bool skip_members = false) {
     std::vector<uint32_t> ids;
     if (!Names.GetValues(name, ids))
       return;
 
     for (uint32_t id : ids) {
+      if (skip_members && m_func_member_ids.contains(id))
+        continue;
       if (!resolved_ids.insert(id).second)
         continue;
 
@@ -2452,8 +2448,11 @@ void SymbolFileNativePDB::FindFunctions(
 
   if (name_type_mask & eFunctionNameTypeFull)
     resolve_from(m_func_full_names);
+  // Like SymbolFileDWARF, only look up functions that aren't members by their
+  // base name, unless methods are looked for too.
   if (name_type_mask & eFunctionNameTypeBase)
-    resolve_from(m_func_base_names);
+    resolve_from(m_func_base_names,
+                 /*skip_members=*/!(name_type_mask & eFunctionNameTypeMethod));
   if (name_type_mask & eFunctionNameTypeMethod)
     resolve_from(m_func_method_names);
 
