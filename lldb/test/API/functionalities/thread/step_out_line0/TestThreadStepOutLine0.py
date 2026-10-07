@@ -11,6 +11,8 @@ from lldbsuite.test import lldbutil
 
 
 class ThreadStepOutLine0TestCase(TestBase):
+    TEST_WITH_PDB_DEBUG_INFO = True
+
     def test(self):
         self.build()
         target, process, thread, _ = lldbutil.run_to_source_breakpoint(

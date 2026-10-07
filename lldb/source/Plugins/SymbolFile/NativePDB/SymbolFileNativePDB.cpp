@@ -1747,13 +1747,15 @@ bool SymbolFileNativePDB::ParseLineTable(CompileUnit &comp_unit) {
         if (has_columns)
           column = (column_it++)->StartColumn;
 
-        if (cur_info.isAlwaysStepInto() || cur_info.isNeverStepInto())
-          continue;
-
         uint64_t addr = virtual_addr + entry.Offset;
 
         bool is_statement = cur_info.isStatement();
-        uint32_t lno = cur_info.getStartLine();
+        // MSVC and clang mark code that belongs to no source line, which
+        // DWARF gives line 0, with special line numbers. Like line 0, they end
+        // the previous line and don't make a place to stop.
+        uint32_t lno = cur_info.isNeverStepInto() || cur_info.isAlwaysStepInto()
+                           ? 0
+                           : cur_info.getStartLine();
 
         // The prologue and epilogue are marked from the procedure records
         // below.
