@@ -1053,7 +1053,21 @@ void CodeViewDebug::emitInlinedCallSite(const FunctionInfo &FI,
 
   endSymbolRecord(InlineEnd);
 
-  emitLocalVariableList(FI, Site.InlinedLocals);
+  // Like DWARF, which lists every parameter of an inlined function from its
+  // abstract subprogram, describe the parameters that have no location at all
+  // too, as optimized out.
+  SmallVector<LocalVariable, 1> Locals(Site.InlinedLocals.begin(),
+                                       Site.InlinedLocals.end());
+  for (const auto *Node : Site.Inlinee->getRetainedNodes()) {
+    const auto *Var = dyn_cast_or_null<DILocalVariable>(Node);
+    if (!Var || !Var->isParameter() ||
+        any_of(Locals, [&](const LocalVariable &L) { return L.DIVar == Var; }))
+      continue;
+    LocalVariable Param;
+    Param.DIVar = Var;
+    Locals.push_back(std::move(Param));
+  }
+  emitLocalVariableList(FI, Locals);
 
   // Recurse on child inlined call sites before closing the scope.
   for (const DILocation *ChildSite : Site.ChildSites) {
@@ -2902,8 +2916,17 @@ void CodeViewDebug::emitLocalVariableList(const FunctionInfo &FI,
   llvm::sort(Params, [](const LocalVariable *L, const LocalVariable *R) {
     return L->DIVar->getArg() < R->DIVar->getArg();
   });
-  for (const LocalVariable *L : Params)
-    emitLocalVariable(FI, *L);
+  for (const LocalVariable *L : Params) {
+    // A parameter that only has a constant value is emitted as an S_CONSTANT,
+    // like other variables.
+    if (L->ConstantValue && L->DefRanges.empty()) {
+      APSInt Val(*L->ConstantValue);
+      emitConstantSymbolRecord(L->DIVar->getType(), Val,
+                               std::string(L->DIVar->getName()));
+    } else {
+      emitLocalVariable(FI, *L);
+    }
+  }
 
   // Next emit all non-parameters in the order that we found them.
   for (const LocalVariable &L : Locals) {
