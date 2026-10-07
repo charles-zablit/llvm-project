@@ -1919,13 +1919,15 @@ bool SymbolFileNativePDB::ParseLineTable(CompileUnit &comp_unit) {
         LineInfo cur_info(entry.Flags);
         uint16_t column = has_columns ? group.Columns[i].StartColumn : 0;
 
-        if (cur_info.isAlwaysStepInto() || cur_info.isNeverStepInto())
-          continue;
-
         uint64_t addr = virtual_addr + entry.Offset;
 
         bool is_statement = cur_info.isStatement();
-        uint32_t lno = cur_info.getStartLine();
+        // MSVC and clang mark code that belongs to no source line, which
+        // DWARF gives line 0, with special line numbers. Like line 0, they end
+        // the previous line and don't make a place to stop.
+        uint32_t lno = cur_info.isNeverStepInto() || cur_info.isAlwaysStepInto()
+                           ? 0
+                           : cur_info.getStartLine();
 
         LineTable::Entry new_entry(addr, lno, column, file_index, is_statement,
                                    false, false, false, false);
