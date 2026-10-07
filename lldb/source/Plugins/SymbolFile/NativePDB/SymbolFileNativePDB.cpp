@@ -29,6 +29,7 @@
 
 #include "clang/Basic/ABI.h"
 #include "llvm/ADT/DenseMap.h"
+#include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/DebugInfo/CodeView/CVRecord.h"
@@ -1337,6 +1338,31 @@ void SymbolFileNativePDB::AddSymbols(Symtab &symtab) {
       symbols_by_addr[sym->GetAddressRef().GetFileAddress()].push_back(i);
   }
 
+  // The linker gives the thunk that jumps through the import address table to
+  // an imported function the public symbol of that function, and describes it
+  // with an S_THUNK32 in the module "Import:<dll>". Make those symbols
+  // trampolines, like the stubs of other object file formats, so that looking
+  // up the function doesn't also find the thunk.
+  llvm::DenseSet<std::pair<uint16_t, uint32_t>> import_thunks;
+  const DbiModuleList &modules = m_index->dbi().modules();
+  for (uint32_t modi = 0; modi < modules.getModuleCount(); ++modi) {
+    if (!modules.getModuleDescriptor(modi).getModuleName().starts_with(
+            "Import:"))
+      continue;
+    CompilandIndexItem &cii = m_index->compilands().GetOrCreateCompiland(modi);
+    for (const CVSymbol &sym : cii.m_debug_stream.getSymbolArray()) {
+      if (sym.kind() != S_THUNK32)
+        continue;
+      Thunk32Sym thunk(SymbolRecordKind::Thunk32Sym);
+      if (llvm::Error error =
+              SymbolDeserializer::deserializeAs<Thunk32Sym>(sym, thunk)) {
+        llvm::consumeError(std::move(error));
+        continue;
+      }
+      import_thunks.insert({thunk.Segment, thunk.Offset});
+    }
+  }
+
   PublicSym32 last_sym;
   size_t last_sym_idx = 0;
   lldb::SectionSP section_sp;
@@ -1403,6 +1429,8 @@ void SymbolFileNativePDB::AddSymbols(Symtab &symtab) {
     if ((pub.Flags & PublicSymFlags::Function) != PublicSymFlags::None ||
         (pub.Flags & PublicSymFlags::Code) != PublicSymFlags::None)
       type = eSymbolTypeCode;
+    if (import_thunks.contains({pub.Segment, pub.Offset}))
+      type = eSymbolTypeTrampoline;
 
     Symbol pub_symbol(/*symID=*/pid,
                       /*name=*/pub.Name,
