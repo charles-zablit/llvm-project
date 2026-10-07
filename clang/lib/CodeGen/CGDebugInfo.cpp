@@ -1710,7 +1710,7 @@ llvm::DIType *CGDebugInfo::CreateType(const TemplateSpecializationType *Ty,
     TD->getNameForDiagnostic(OS, PP, /*Qualified=*/false);
     if (CGM.getCodeGenOpts().getDebugSimpleTemplateNames() !=
             llvm::codegenoptions::DebugTemplateNamesKind::Simple ||
-        !HasReconstitutableArgs(Args.Args))
+        CGM.getCodeGenOpts().EmitCodeView || !HasReconstitutableArgs(Args.Args))
       printTemplateArgumentList(OS, Args.Args, PP);
 
     llvm::DIDerivedType *AliasTy = DBuilder.createTemplateAlias(
@@ -6252,7 +6252,10 @@ std::string CGDebugInfo::GetName(const Decl *D, bool Qualified,
   llvm::codegenoptions::DebugTemplateNamesKind TemplateNamesKind =
       CGM.getCodeGenOpts().getDebugSimpleTemplateNames();
 
-  if (!CGM.getCodeGenOpts().hasReducedDebugInfo())
+  // CodeView has no records for template arguments, so the name is the only
+  // place that has them.
+  if (!CGM.getCodeGenOpts().hasReducedDebugInfo() ||
+      CGM.getCodeGenOpts().EmitCodeView)
     TemplateNamesKind = llvm::codegenoptions::DebugTemplateNamesKind::Full;
 
   std::optional<TemplateArgs> Args;
