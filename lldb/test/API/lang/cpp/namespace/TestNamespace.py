@@ -11,6 +11,8 @@ from lldbsuite.test import lldbutil
 
 @requireExpressionEvaluation
 class NamespaceBreakpointTestCase(TestBase):
+    TEST_WITH_PDB_DEBUG_INFO = True
+
     @expectedFailureAll(bugnumber="llvm.org/pr28548", compiler="gcc")
     @expectedFailureAll(oslist=["windows"])
     def test_breakpoints_func_auto(self):
@@ -52,6 +54,11 @@ class NamespaceBreakpointTestCase(TestBase):
         self.build()
 
         names = ["func()", "func(int)"]
+        if self.getDebugInfo() == "pdb":
+            # The names come from demangling the MSVC names of the public
+            # symbols. The static func() in ns2.cpp has none, so it only has its
+            # plain name.
+            names = ["int func(void)", "int func(int)", "func"]
 
         # Create a target by the debugger.
         exe = self.getBuildArtifact("a.out")
@@ -80,6 +87,10 @@ class NamespaceBreakpointTestCase(TestBase):
         self.build()
 
         names = ["A::func()", "A::func(int)"]
+        if self.getDebugInfo() == "pdb":
+            # The names come from demangling the MSVC names of the public
+            # symbols.
+            names = ["int A::func(void)", "int A::func(int)"]
 
         # Create a target by the debugger.
         exe = self.getBuildArtifact("a.out")
