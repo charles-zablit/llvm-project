@@ -6,6 +6,8 @@ from lldbsuite.test.decorators import *
 
 
 class TestUnicodeSymbols(TestBase):
+    TEST_WITH_PDB_DEBUG_INFO = True
+
     @skipIf(compiler="clang", compiler_version=["<", "7.0"])
     def test_union_members(self):
         self.build()
