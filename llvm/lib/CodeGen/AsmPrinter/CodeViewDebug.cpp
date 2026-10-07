@@ -1683,7 +1683,10 @@ static bool shouldEmitUdt(const DIType *T) {
   }
 
   while (true) {
-    if (!T || T->isForwardDecl())
+    // A null base type is void, as in `typedef void *HANDLE`.
+    if (!T)
+      return true;
+    if (T->isForwardDecl())
       return false;
 
     const DIDerivedType *DT = dyn_cast<DIDerivedType>(T);
@@ -2797,8 +2800,11 @@ TypeIndex CodeViewDebug::getCompleteTypeIndex(const DIType *Ty) {
   // emitted only once.
   if (Ty->getTag() == dwarf::DW_TAG_typedef)
     (void)getTypeIndex(Ty);
-  while (Ty->getTag() == dwarf::DW_TAG_typedef)
+  while (Ty && Ty->getTag() == dwarf::DW_TAG_typedef)
     Ty = cast<DIDerivedType>(Ty)->getBaseType();
+  // A typedef of void.
+  if (!Ty)
+    return TypeIndex::Void();
 
   // If this is a non-record type, the complete type index is the same as the
   // normal type index. Just call getTypeIndex.
