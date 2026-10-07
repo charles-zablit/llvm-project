@@ -1814,14 +1814,36 @@ bool SymbolFileNativePDB::ParseLineTable(CompileUnit &comp_unit) {
 
       ParseInlineSite(id, func_base);
 
-      for (const auto &line_entry :
-           m_inline_sites[toOpaqueUid(id)]->line_entries) {
+      std::vector<LineTable::Entry> &line_entries =
+          m_inline_sites[toOpaqueUid(id)]->line_entries;
+      // Code after the end of an inline site belongs to its parent, so it
+      // continues the line of the parent that was in effect there before the
+      // inline site's entries replace it. Without that entry, the last line
+      // of the inline site would extend past its end.
+      std::vector<std::optional<LineTable::Entry>> parent_lines;
+      for (const auto &line_entry : line_entries) {
+        std::optional<LineTable::Entry> parent_line;
+        if (line_entry.is_terminal_entry) {
+          auto it = line_set.upper_bound(line_entry);
+          if (it != line_set.begin() && !(--it)->is_terminal_entry &&
+              it->file_addr >= file_vm_addr) {
+            parent_line = *it;
+            parent_line->file_addr = line_entry.file_addr;
+            parent_line->is_prologue_end = false;
+            parent_line->is_epilogue_begin = false;
+          }
+        }
+        parent_lines.push_back(parent_line);
+      }
+
+      for (auto [line_entry, parent_line] :
+           llvm::zip_equal(line_entries, parent_lines)) {
         // If line_entry is not terminal entry, remove previous line entry at
         // the same address and insert new one. Terminal entry inside an inline
         // site might not be terminal entry for its parent.
         if (!line_entry.is_terminal_entry)
           line_set.erase(line_entry);
-        line_set.insert(line_entry);
+        line_set.insert(parent_line ? *parent_line : line_entry);
       }
       // No longer useful after adding to line_set.
       m_inline_sites[toOpaqueUid(id)]->line_entries.clear();
@@ -2046,6 +2068,12 @@ void SymbolFileNativePDB::ParseInlineSite(PdbCompilandSymId id,
       inline_site_sp->ranges.Append(RangeSourceLineVector::Entry(
           *code_offset_base, *code_offset_end - *code_offset_base,
           decl_line + *cur_line_offset));
+      // The inline site ends here; ParseLineTable turns this into the line of
+      // the parent if the parent continues.
+      if (is_terminal_entry)
+        inline_site_sp->line_entries.push_back(LineTable::Entry(
+            func_base + *code_offset_end, decl_line + *cur_line_offset, 0,
+            file_offset, false, false, false, false, true));
       // Set base, end, file offset and line offset for next range.
       if (next_file_offset)
         file_offset = *next_file_offset;
