@@ -16,7 +16,6 @@ class TestSwiftAsyncBacktraceLocals(lldbtest.TestBase):
     @swiftTest
     @skipIf(archs=no_match(["arm64", "arm64e", "arm64_32", "x86_64"]))
     @skipEmbeddedSwiftOnLinux
-    @expectedFailureAll(debug_info=["pdb"])
     def test(self):
         """Test async unwind"""
         self.build()
@@ -28,7 +27,6 @@ class TestSwiftAsyncBacktraceLocals(lldbtest.TestBase):
     @swiftTest
     @skipIf(archs=no_match(["arm64", "arm64e", "arm64_32", "x86_64"]))
     @skipEmbeddedSwiftOnLinux
-    @expectedFailureAll(debug_info=["pdb"])
     def test_actor(self):
         """Test async unwind"""
         self.build()
