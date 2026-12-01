@@ -1,62 +1,215 @@
 # REQUIRES: python, system-windows
 # RUN: %python %s lldb-dap > %t.out 2>&1
-# RUN: FileCheck %s --check-prefix=ERROR --allow-empty < %t.out
+# RUN: FileCheck %s --implicit-check-not="DAP session error" < %t.out
 
-# ERROR-NOT: DAP session error:
+# Test that lldb-dap reads requests from a console stdin on Windows, and exits
+# after a disconnect request.
+#
+# lldb-dap runs in a new, hidden console, so that nothing else reads from or
+# writes to the console it uses. The test types the requests into that console.
+# Every wait has a timeout, and if lldb-dap has to be killed the test does not
+# wait for it to go away.
 
-# Test that we can successfully start the dap server from the console on Windows.
-
-import sys
-import subprocess
-import os
-
-lldb_dap_path = sys.argv[1]
-if lldb_dap_path.startswith('%'):
-    lldb_dap_path = lldb_dap_path[1:]
-lldb_dap_path = os.path.normpath(lldb_dap_path)
+# CHECK: "command":"initialize"
+# CHECK-SAME: "success":true
+# CHECK: "command":"disconnect"
+# CHECK-SAME: "success":true
+# CHECK: lldb-dap exited with code 0
 
 import ctypes
-from ctypes import wintypes
 import msvcrt
+import os
+import subprocess
+import sys
+import threading
+import time
+from ctypes import wintypes
+
+TIMEOUT = 60
 
 GENERIC_READ = 0x80000000
 GENERIC_WRITE = 0x40000000
-OPEN_EXISTING = 3
 FILE_SHARE_READ = 0x00000001
 FILE_SHARE_WRITE = 0x00000002
+OPEN_EXISTING = 3
+INVALID_HANDLE_VALUE = wintypes.HANDLE(-1).value
+KEY_EVENT = 0x0001
+VK_RETURN = 0x0D
 
-kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
 
-conin_handle = kernel32.CreateFileW(
-    "CONIN$",
-    GENERIC_READ | GENERIC_WRITE,
-    FILE_SHARE_READ | FILE_SHARE_WRITE,
-    None,
-    OPEN_EXISTING,
-    0,
-    None
-)
+class KEY_EVENT_RECORD(ctypes.Structure):
+    _fields_ = [
+        ("bKeyDown", wintypes.BOOL),
+        ("wRepeatCount", wintypes.WORD),
+        ("wVirtualKeyCode", wintypes.WORD),
+        ("wVirtualScanCode", wintypes.WORD),
+        ("UnicodeChar", wintypes.WCHAR),
+        ("dwControlKeyState", wintypes.DWORD),
+    ]
 
-if conin_handle == -1:
-    print("Failed to open CONIN$", file=sys.stderr)
-    sys.exit(1)
 
-conin_fd = msvcrt.open_osfhandle(conin_handle, os.O_RDONLY)
+class INPUT_RECORD(ctypes.Structure):
+    _fields_ = [("EventType", wintypes.WORD), ("KeyEvent", KEY_EVENT_RECORD)]
 
-proc = subprocess.Popen(
-    [lldb_dap_path],
-    stdin=conin_fd,
-    stdout=subprocess.PIPE,
-    stderr=subprocess.STDOUT
-)
 
-os.close(conin_fd)
+kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+kernel32.CreateFileW.restype = wintypes.HANDLE
+kernel32.CreateFileW.argtypes = [
+    wintypes.LPCWSTR,
+    wintypes.DWORD,
+    wintypes.DWORD,
+    wintypes.LPVOID,
+    wintypes.DWORD,
+    wintypes.DWORD,
+    wintypes.HANDLE,
+]
+kernel32.WriteConsoleInputW.argtypes = [
+    wintypes.HANDLE,
+    ctypes.POINTER(INPUT_RECORD),
+    wintypes.DWORD,
+    ctypes.POINTER(wintypes.DWORD),
+]
+kernel32.GetNumberOfConsoleInputEvents.argtypes = [
+    wintypes.HANDLE,
+    ctypes.POINTER(wintypes.DWORD),
+]
 
-try:
-    output, _ = proc.communicate(timeout=2)
-except subprocess.TimeoutExpired:
-    proc.kill()
-    output, _ = proc.communicate()
 
-sys.stdout.buffer.write(output)
-sys.stdout.flush()
+def type_line(conin, line, deadline):
+    """Type `line` followed by Enter into the console input buffer `conin`.
+
+    The keys are typed one at a time, each once the console has taken the
+    previous one. On Windows Server 2019 a read from the console does not
+    return when more than about 90 keys are waiting in the input buffer.
+    """
+    for char in line + "\r":
+        record = INPUT_RECORD()
+        record.EventType = KEY_EVENT
+        record.KeyEvent.bKeyDown = True
+        record.KeyEvent.wRepeatCount = 1
+        record.KeyEvent.wVirtualKeyCode = VK_RETURN if char == "\r" else 0
+        record.KeyEvent.UnicodeChar = char
+        written = wintypes.DWORD()
+        if not kernel32.WriteConsoleInputW(
+            conin, ctypes.byref(record), 1, ctypes.byref(written)
+        ):
+            raise ctypes.WinError(ctypes.get_last_error())
+        pending = wintypes.DWORD(1)
+        while pending.value and time.monotonic() < deadline:
+            if not kernel32.GetNumberOfConsoleInputEvents(conin, ctypes.byref(pending)):
+                raise ctypes.WinError(ctypes.get_last_error())
+            time.sleep(0.001)
+
+
+def type_request(conin, body, deadline):
+    # In line input mode the console returns each line with "\r\n" appended.
+    # The body is a line too, so the "\r\n" after it counts in Content-Length.
+    # JSON allows the trailing whitespace.
+    type_line(conin, "Content-Length: %d" % (len(body) + 2), deadline)
+    type_line(conin, "", deadline)
+    type_line(conin, body, deadline)
+
+
+def run_lldb_dap(lldb_dap):
+    """Run lldb-dap with this process's console as its stdin."""
+    conin = kernel32.CreateFileW(
+        "CONIN$",
+        GENERIC_READ | GENERIC_WRITE,
+        FILE_SHARE_READ | FILE_SHARE_WRITE,
+        None,
+        OPEN_EXISTING,
+        0,
+        None,
+    )
+    if conin in (None, INVALID_HANDLE_VALUE):
+        print(
+            "error: failed to open CONIN$: %s"
+            % ctypes.WinError(ctypes.get_last_error())
+        )
+        return 1
+
+    conin_fd = msvcrt.open_osfhandle(conin, os.O_RDONLY)
+    proc = subprocess.Popen(
+        [lldb_dap, "--no-lldbinit"],
+        stdin=conin_fd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+    )
+
+    output = bytearray()
+    lock = threading.Lock()
+
+    def read_output():
+        while True:
+            data = os.read(proc.stdout.fileno(), 4096)
+            if not data:
+                return
+            with lock:
+                output.extend(data)
+
+    reader = threading.Thread(target=read_output, daemon=True)
+    reader.start()
+
+    deadline = time.monotonic() + TIMEOUT
+    type_request(
+        conin,
+        '{"seq":1,"type":"request","command":"initialize",'
+        '"arguments":{"adapterID":"lldb-dap","clientID":"TestSTDINConsole"}}',
+        deadline,
+    )
+    type_request(
+        conin,
+        '{"seq":2,"type":"request","command":"disconnect","arguments":{}}',
+        deadline,
+    )
+
+    try:
+        returncode = proc.wait(max(0, deadline - time.monotonic()))
+    except subprocess.TimeoutExpired:
+        returncode = None
+        proc.kill()
+    reader.join(10)
+
+    with lock:
+        sys.stdout.buffer.write(bytes(output))
+    sys.stdout.flush()
+    if returncode is None:
+        print("\nerror: lldb-dap did not exit in %d seconds" % TIMEOUT)
+    else:
+        print("\nlldb-dap exited with code %d" % returncode)
+    os.close(conin_fd)
+    return 0
+
+
+def main():
+    lldb_dap = sys.argv[-1]
+    if lldb_dap.startswith("%"):
+        lldb_dap = lldb_dap[1:]
+    lldb_dap = os.path.normpath(lldb_dap)
+
+    if "--in-new-console" in sys.argv:
+        return run_lldb_dap(lldb_dap)
+
+    # Run lldb-dap from a copy of this script in a new console.
+    startupinfo = subprocess.STARTUPINFO()
+    startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+    startupinfo.wShowWindow = subprocess.SW_HIDE
+    helper = subprocess.Popen(
+        [sys.executable, sys.argv[0], "--in-new-console", lldb_dap],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        creationflags=subprocess.CREATE_NEW_CONSOLE,
+        startupinfo=startupinfo,
+    )
+    try:
+        output, _ = helper.communicate(timeout=TIMEOUT + 30)
+    except subprocess.TimeoutExpired:
+        helper.kill()
+        print("error: the test did not finish in %d seconds" % (TIMEOUT + 30))
+        return 1
+    sys.stdout.buffer.write(output)
+    sys.stdout.flush()
+    return helper.returncode
+
+
+sys.exit(main())

@@ -563,6 +563,60 @@ static int DuplicateFileDescriptor(int fd) {
 #endif
 }
 
+#if defined(_WIN32)
+/// Returns the descriptor to read the client's messages from when they arrive
+/// on `fd`.
+///
+/// MainLoopWindows waits for input on a handle with a zero-byte ReadFile, which
+/// does not work on a console. On current Windows the zero-byte read fails
+/// right away, so the loop runs the read callback, which then blocks in
+/// ReadFile until a whole line is typed. While it is blocked the loop can't
+/// stop, so lldb-dap doesn't exit after a disconnect request until more input
+/// arrives. (On Windows Server 2019 the zero-byte read waits for a line
+/// instead.)
+///
+/// If `fd` is a console, this forwards it through a pipe from a thread that
+/// does blocking reads, and returns the read end of the pipe. Otherwise it
+/// returns `fd`.
+static int ForwardConsoleInput(int fd) {
+  HANDLE console = reinterpret_cast<HANDLE>(_get_osfhandle(fd));
+  DWORD mode = 0;
+  if (console == INVALID_HANDLE_VALUE || !GetConsoleMode(console, &mode))
+    return fd;
+
+  HANDLE read_end = nullptr;
+  HANDLE write_end = nullptr;
+  if (!CreatePipe(&read_end, &write_end, /*lpPipeAttributes=*/nullptr,
+                  /*nSize=*/0))
+    return fd;
+  int read_fd = _open_osfhandle(reinterpret_cast<intptr_t>(read_end),
+                                _O_RDONLY | _O_BINARY);
+  if (read_fd == -1) {
+    CloseHandle(read_end);
+    CloseHandle(write_end);
+    return fd;
+  }
+
+  // The thread uses ReadFile rather than the CRT's read, so that it doesn't
+  // hold the CRT's lock on stdin's descriptor while it waits for input.
+  std::thread([console, write_end] {
+    char buffer[4096];
+    DWORD bytes_read = 0;
+    while (ReadFile(console, buffer, sizeof(buffer), &bytes_read,
+                    /*lpOverlapped=*/nullptr) &&
+           bytes_read > 0) {
+      DWORD bytes_written = 0;
+      if (!WriteFile(write_end, buffer, bytes_read, &bytes_written,
+                     /*lpOverlapped=*/nullptr))
+        break;
+    }
+    // Closing the write end is the end of the input for the transport.
+    CloseHandle(write_end);
+  }).detach();
+  return read_fd;
+}
+#endif
+
 namespace {
 /// Shutdown the `loop` when there is no connected client and
 /// the timeout has passed. It runs forever if the timeout is zero.
@@ -1026,8 +1080,16 @@ int main(int argc, char *argv[]) {
     return EXIT_FAILURE;
   }
 
-  lldb::IOObjectSP input = std::make_shared<NativeFile>(
-      fileno(stdin), File::eOpenOptionReadOnly, NativeFile::Unowned);
+  lldb::IOObjectSP input;
+#if defined(_WIN32)
+  if (int input_fd = ForwardConsoleInput(fileno(stdin));
+      input_fd != fileno(stdin))
+    input = std::make_shared<NativeFile>(input_fd, File::eOpenOptionReadOnly,
+                                         NativeFile::Owned);
+#endif
+  if (!input)
+    input = std::make_shared<NativeFile>(
+        fileno(stdin), File::eOpenOptionReadOnly, NativeFile::Unowned);
   lldb::IOObjectSP output = std::make_shared<NativeFile>(
       stdout_fd, File::eOpenOptionWriteOnly, NativeFile::Unowned);
 
