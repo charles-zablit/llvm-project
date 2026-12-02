@@ -228,6 +228,11 @@ private:
 
   /// Tear down the read thread and disconnect m_stdio_communication.
   void StopStdioForwarding();
+
+  /// Wait until the stdio read thread has handed everything already in the
+  /// ConPTY pipe to the delegate. Called before a stop is reported, so that
+  /// output the debuggee wrote before stopping reaches the client first.
+  void DrainStdioOutput();
 };
 
 //------------------------------------------------------------------
