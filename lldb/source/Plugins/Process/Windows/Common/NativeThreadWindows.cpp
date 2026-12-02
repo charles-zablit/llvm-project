@@ -77,6 +77,9 @@ Status NativeThreadWindows::DoResume(lldb::StateType resume_state) {
     m_state = eStateRunning;
     m_single_stepping = resume_state == eStateStepping;
     m_single_step_start_pc = step_start_pc;
+    // Registers cached while the thread was stopped go stale as soon as it
+    // runs.
+    GetRegisterContext().InvalidateAllRegisters();
   }
 
   return Status();

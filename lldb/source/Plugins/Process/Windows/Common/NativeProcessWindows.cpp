@@ -846,6 +846,13 @@ NativeProcessWindows::OnDebugException(bool first_chance,
                                        const ExceptionRecord &record) {
   llvm::sys::ScopedLock lock(m_mutex);
 
+  // The thread has run since its registers were last read, and the kernel can
+  // change them when it raises the exception (it moves the PC past a trap, for
+  // example). Drop what the register context cached at the last stop so the
+  // handlers below, which run before StopThread(), see the live values.
+  if (NativeThreadWindows *thread = GetThreadByID(record.GetThreadID()))
+    thread->GetRegisterContext().InvalidateAllRegisters();
+
   // Handle the exception first to keep track of the stop reason.
   ExceptionResult result;
   switch (record.GetExceptionValue()) {
