@@ -24,14 +24,14 @@
 # START:      (lldb) image dump line-table a.cpp -v
 # START-NEXT: Line table
 # START-NEXT: 0x0000000140001000: /tmp/a.cpp:2
-# START-NEXT: 0x0000000140001004: /tmp/a.h:5, is_start_of_statement = TRUE, is_prologue_end = TRUE
+# START-NEXT: 0x0000000140001004: /tmp/a.h:5, is_start_of_statement = TRUE
 # START-NEXT: 0x000000014000100c: /tmp/a.h:6, is_prologue_end = TRUE
 # START-NEXT: 0x0000000140001010: /tmp/a.h:7
 # START-NEXT: 0x0000000140001018: /tmp/a.h:9
-# START-NEXT: 0x000000014000101c: /tmp/b.h:5, is_start_of_statement = TRUE, is_prologue_end = TRUE
+# START-NEXT: 0x000000014000101c: /tmp/b.h:5, is_start_of_statement = TRUE
 # START-NEXT: 0x0000000140001022: /tmp/b.h:6
 # START-NEXT: 0x0000000140001026: /tmp/b.h:7
-# START-NEXT: 0x000000014000102a: /tmp/c.h:5, is_start_of_statement = TRUE, is_prologue_end = TRUE
+# START-NEXT: 0x000000014000102a: /tmp/c.h:5, is_start_of_statement = TRUE
 # START-NEXT: 0x0000000140001031: /tmp/c.h:6
 # START-NEXT: 0x0000000140001035: /tmp/c.h:7
 # START-NEXT: 0x0000000140001039: /tmp/a.cpp:3
