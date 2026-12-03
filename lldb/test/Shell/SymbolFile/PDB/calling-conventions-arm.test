@@ -1,8 +1,11 @@
 REQUIRES: target-windows, lld, (target-arm || target-aarch64)
 
-RUN: %build --compiler=clang-cl --arch=32 --nodefaultlib --output=%t.exe %S/Inputs/CallingConventionsTest.cpp
-RUN: lldb-test symbols -dump-ast %t.exe | FileCheck %s
-RUN: env LLDB_USE_NATIVE_PDB_READER=1 lldb-test symbols -dump-ast %t.exe | FileCheck %s
+build.py builds x86 for --arch=32 when MSVC has no ARM32 support (MSVC 14.50
+and later), so build the ARM32 program directly.
+RUN: %clang_cl --target=thumbv7-windows-msvc -Od -Z7 -GS- -GR- -c /Fo%t-32.obj -- %S/Inputs/CallingConventionsTest.cpp
+RUN: lld-link -debug:full -nodefaultlib -entry:main %t-32.obj -out:%t-32.exe -pdb:%t-32.pdb
+RUN: lldb-test symbols -dump-ast %t-32.exe | FileCheck %s
+RUN: env LLDB_USE_NATIVE_PDB_READER=1 lldb-test symbols -dump-ast %t-32.exe | FileCheck %s
 
 RUN: %build --compiler=clang-cl --arch=64 --nodefaultlib --output=%t.exe %S/Inputs/CallingConventionsTest.cpp
 RUN: lldb-test symbols -dump-ast %t.exe | FileCheck %s
