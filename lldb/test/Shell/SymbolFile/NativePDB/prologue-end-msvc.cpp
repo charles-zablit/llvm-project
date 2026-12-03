@@ -3,11 +3,13 @@
 
 // Test that breakpoints on functions are placed at the end of the prologue
 // that the procedure records describe (DbgStart), also when the body is on the
-// same line as the start of the function.
+// same line as the start of the function. On ARM64, MSVC stores the parameters
+// to the stack after DbgStart, so check that they have their values there.
 
 // RUN: %build --compiler=msvc --nodefaultlib -o %t.exe -- %s
 // RUN: %lldb -f %t.exe -b -o "break set -n Struct::get" -o "break set -n add" \
-// RUN:     -o run -o "frame variable this->n" -o continue 2>&1 | FileCheck %s
+// RUN:     -o run -o "frame variable this->n" -o continue \
+// RUN:     -o "frame variable a b" 2>&1 | FileCheck %s
 
 struct Struct {
   int n = 30;
@@ -31,3 +33,6 @@ int main() {
 // CHECK: (lldb) frame variable this->n
 // CHECK-NEXT: (int) this->n = 30
 // CHECK: stop reason = breakpoint 2.1
+// CHECK: (lldb) frame variable a b
+// CHECK-NEXT: (int) a = 1
+// CHECK-NEXT: (int) b = 2
