@@ -1949,6 +1949,20 @@ void SymbolFileNativePDB::ParseInlineSite(PdbCompilandSymId id,
   // The first instruction is the prologue end.
   bool is_prologue_end = true;
 
+  // The code of an inline site without line annotations is on the inlinee's
+  // declaration line. Clang emits such sites for the artificial functions that
+  // describe trap reasons (__clang_trap_msg$...). Record their ranges so that
+  // they get blocks, but leave the line table to the code around them: their
+  // line entries would end the line table entry that they are in.
+  const bool has_line_annotations =
+      llvm::any_of(inline_site.annotations(), [](const auto &annot) {
+        return annot.OpCode == BinaryAnnotationsOpCode::ChangeLineOffset ||
+               annot.OpCode ==
+                   BinaryAnnotationsOpCode::ChangeCodeOffsetAndLineOffset;
+      });
+  if (!has_line_annotations)
+    cur_line_offset = 0;
+
   auto update_code_offset = [&](uint32_t code_delta) {
     if (!code_offset_base)
       code_offset_base = code_offset;
@@ -2020,7 +2034,7 @@ void SymbolFileNativePDB::ParseInlineSite(PdbCompilandSymId id,
       code_offset_base = is_terminal_entry ? std::nullopt : code_offset_end;
       code_offset_end = next_file_offset = std::nullopt;
     }
-    if (code_offset_base && cur_line_offset) {
+    if (has_line_annotations && code_offset_base && cur_line_offset) {
       if (is_terminal_entry) {
         LineTable::Entry line_entry(
             func_base + *code_offset_base, decl_line + *cur_line_offset, 0,
