@@ -1910,8 +1910,12 @@ void SymbolFileNativePDB::ParseInlineSite(PdbCompilandSymId id,
 
   bool is_terminal_entry = false;
   bool is_start_of_statement = true;
-  // The first instruction is the prologue end.
-  bool is_prologue_end = true;
+  // The line entries of an inline site don't mark a prologue end:
+  // Function::GetPrologueByteSize() takes the first marked entry near the start
+  // of the function that contains the site for the end of that function's
+  // prologue. Swift inlines its runtime failure traps ("Swift runtime failure:
+  // arithmetic overflow") into blocks after the body, so marking them would
+  // put breakpoints on the function, or on its first line, on a trap.
 
   // The code of an inline site without line annotations is on the inlinee's
   // declaration line. Clang emits such sites for the artificial functions that
@@ -1976,9 +1980,8 @@ void SymbolFileNativePDB::ParseInlineSite(PdbCompilandSymId id,
         LineTable::Entry line_entry(func_base + *code_offset_base,
                                     decl_line + *cur_line_offset, 0,
                                     file_offset, is_start_of_statement, false,
-                                    is_prologue_end, false, false);
+                                    false, false, false);
         inline_site_sp->line_entries.push_back(line_entry);
-        is_prologue_end = false;
         is_start_of_statement = false;
       }
     }
