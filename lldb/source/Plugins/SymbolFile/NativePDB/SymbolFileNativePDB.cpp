@@ -1948,41 +1948,9 @@ void SymbolFileNativePDB::ParseInlineSite(PdbCompilandSymId id,
       next_file_offset = offset;
   };
 
-  for (auto &annot : inline_site.annotations()) {
-    switch (annot.OpCode) {
-    case BinaryAnnotationsOpCode::CodeOffset:
-    case BinaryAnnotationsOpCode::ChangeCodeOffset:
-    case BinaryAnnotationsOpCode::ChangeCodeOffsetBase:
-      code_offset += annot.U1;
-      update_code_offset(annot.U1);
-      break;
-    case BinaryAnnotationsOpCode::ChangeLineOffset:
-      update_line_offset(annot.S1);
-      break;
-    case BinaryAnnotationsOpCode::ChangeCodeLength:
-      update_code_offset(annot.U1);
-      code_offset += annot.U1;
-      is_terminal_entry = true;
-      break;
-    case BinaryAnnotationsOpCode::ChangeCodeOffsetAndLineOffset:
-      code_offset += annot.U1;
-      update_code_offset(annot.U1);
-      update_line_offset(annot.S1);
-      break;
-    case BinaryAnnotationsOpCode::ChangeCodeLengthAndCodeOffset:
-      code_offset += annot.U2;
-      update_code_offset(annot.U2);
-      update_code_offset(annot.U1);
-      code_offset += annot.U1;
-      is_terminal_entry = true;
-      break;
-    case BinaryAnnotationsOpCode::ChangeFile:
-      update_file_offset(annot.U1);
-      break;
-    default:
-      break;
-    }
-
+  // Called after each code or line change: adds the range that it finished,
+  // if any, and the line entry of the range that starts at the code offset.
+  auto add_range_and_line_entry = [&]() {
     // Add range if current range is finished.
     if (code_offset_base && code_offset_end && cur_line_offset) {
       inline_site_sp->ranges.Append(RangeSourceLineVector::Entry(
@@ -2017,6 +1985,50 @@ void SymbolFileNativePDB::ParseInlineSite(PdbCompilandSymId id,
     if (is_terminal_entry)
       is_start_of_statement = true;
     is_terminal_entry = false;
+  };
+
+  for (auto &annot : inline_site.annotations()) {
+    switch (annot.OpCode) {
+    case BinaryAnnotationsOpCode::CodeOffset:
+    case BinaryAnnotationsOpCode::ChangeCodeOffset:
+    case BinaryAnnotationsOpCode::ChangeCodeOffsetBase:
+      code_offset += annot.U1;
+      update_code_offset(annot.U1);
+      break;
+    case BinaryAnnotationsOpCode::ChangeLineOffset:
+      update_line_offset(annot.S1);
+      break;
+    case BinaryAnnotationsOpCode::ChangeCodeLength:
+      update_code_offset(annot.U1);
+      code_offset += annot.U1;
+      is_terminal_entry = true;
+      break;
+    case BinaryAnnotationsOpCode::ChangeCodeOffsetAndLineOffset:
+      code_offset += annot.U1;
+      update_code_offset(annot.U1);
+      update_line_offset(annot.S1);
+      break;
+    case BinaryAnnotationsOpCode::ChangeCodeLengthAndCodeOffset:
+      // MSVC emits this (clang doesn't): a ChangeCodeOffset by U2, which ends
+      // the open range, followed by a range of length U1. Unlike
+      // ChangeCodeLength, the length does not advance the code offset: the
+      // next code delta is relative to the start of this range, as in
+      // llvm-pdbutil. Advancing it put the following ranges of MSVC inline
+      // sites past the end of their function, which made the function
+      // discontiguous and disabled its instruction emulation unwind plan.
+      code_offset += annot.U2;
+      update_code_offset(annot.U2);
+      add_range_and_line_entry();
+      update_code_offset(annot.U1);
+      is_terminal_entry = true;
+      break;
+    case BinaryAnnotationsOpCode::ChangeFile:
+      update_file_offset(annot.U1);
+      break;
+    default:
+      break;
+    }
+    add_range_and_line_entry();
   }
 
   inline_site_sp->ranges.Sort();
