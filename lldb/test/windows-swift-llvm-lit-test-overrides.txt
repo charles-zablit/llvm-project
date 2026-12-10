@@ -7,7 +7,3 @@
 # add entries here for tests that cannot be annotated in the test source.
 
 ### Untriaged ###
-
-# Skip HostTests because we cannot xfail unittests by name and the failing
-# tests have not been identified yet.
-skip lldb-unit :: Host/./HostTests.exe
