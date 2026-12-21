@@ -8,7 +8,6 @@ class TestSwiftBigMultiPayloadEnum(TestBase):
     @swiftTest
     @skipEmbeddedSwiftOnLinux # Linker failure with arc4random_buf
     @skipEmbeddedSwiftOnWindows
-    @expectedFailureAll(debug_info=["pdb"])
     def test(self):
         self.build()
         lldbutil.run_to_source_breakpoint(
