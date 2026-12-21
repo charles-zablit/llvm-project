@@ -67,9 +67,16 @@ public:
     return {};
   }
 
+  /// CodeView qualifies a global with its module (`a::x`), and lldb names
+  /// Swift globals by their base name, as DWARFASTParserSwift does.
   std::string GetQualifiedName(llvm::StringRef name) override {
-    return name.str();
+    llvm::StringRef base = name.rsplit("::").second;
+    return (base.empty() ? name : base).str();
   }
+
+  /// DWARF gives Swift globals no linkage name, and lldb would show the
+  /// demangled public symbol as their name.
+  bool HasMangledGlobalVariableNames() override { return false; }
 
   void Dump(Stream &stream, llvm::StringRef filter, bool show_color) override;
 

@@ -645,6 +645,29 @@ FindDWARFLocation(const CompilandIndexItem &cci, uint32_t local_offset,
   return std::nullopt;
 }
 
+/// Returns the linkage name of the inlinee of the S_INLINESITE at
+/// \p site_offset in \p cci, from an S_ENVBLOCK right after it, if it is a
+/// mangled name. LF_FUNC_ID names an inlinee by its display name.
+static llvm::StringRef FindInlineeLinkageName(const CompilandIndexItem &cci,
+                                              uint32_t site_offset) {
+  const CVSymbolArray &syms = cci.m_debug_stream.getSymbolArray();
+  auto it = syms.at(site_offset);
+  if (it == syms.end() || ++it == syms.end() || it->kind() != S_ENVBLOCK)
+    return {};
+  EnvBlockSym env(SymbolRecordKind::EnvBlockSym);
+  if (llvm::Error err =
+          SymbolDeserializer::deserializeAs<EnvBlockSym>(*it, env)) {
+    LLDB_LOG_ERROR(GetLog(LLDBLog::Symbols), std::move(err),
+                   "Failed to deserialize EnvBlockSym record: {0}");
+    return {};
+  }
+  for (size_t i = 0; i + 1 < env.Fields.size(); i += 2)
+    if (env.Fields[i] == "linkage-name" &&
+        Mangled::IsMangledName(env.Fields[i + 1]))
+      return env.Fields[i + 1];
+  return {};
+}
+
 lldb::FunctionSP SymbolFileNativePDB::CreateFunction(PdbCompilandSymId func_id,
                                                      CompileUnit &comp_unit) {
   const CompilandIndexItem *cci =
@@ -1213,17 +1236,19 @@ VariableSP SymbolFileNativePDB::CreateGlobalVariable(PdbGlobalSymId var_id) {
     return nullptr;
   auto ts = *ts_or_err;
   std::string var_name = name.str();
+  bool has_mangled_name = true;
   if (ts) {
     if (PdbAstBuilder *ast_builder = PdbAstBuilder::GetBuilder(*ts)) {
       ast_builder->EnsureVariable(var_id);
       var_name = ast_builder->GetQualifiedName(name);
+      has_mangled_name = ast_builder->HasMangledGlobalVariableNames();
     }
   }
 
   DWARFExpressionList location(module_sp, location_expr, nullptr);
 
   llvm::StringRef mangled_name = FindMangledSymbol(so).value_or("");
-  if (!Mangled::IsMangledName(mangled_name))
+  if (!has_mangled_name || !Mangled::IsMangledName(mangled_name))
     mangled_name = {};
   bool artificial = false;
   bool location_is_constant_data = false;
@@ -2316,8 +2341,8 @@ void SymbolFileNativePDB::ParseInlineSite(PdbCompilandSymId id,
     }
   }
   inline_site_sp->inline_function_info = std::make_shared<InlineFunctionInfo>(
-      inlinee_name.c_str(), llvm::StringRef(), decl_up.get(),
-      callsite_up.get());
+      inlinee_name.c_str(), FindInlineeLinkageName(*cii, id.offset),
+      decl_up.get(), callsite_up.get());
 
   m_inline_sites[opaque_uid] = inline_site_sp;
 }

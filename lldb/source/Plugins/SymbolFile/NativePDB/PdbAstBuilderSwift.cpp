@@ -104,6 +104,10 @@ static llvm::StringRef GetMangledRecordName(llvm::StringRef name) {
   llvm::StringRef base = name.rsplit("::").second;
   if (base.empty())
     base = name;
+  // `$swift.fixedbuffer` looks like a mangled name, and the demangler traps on
+  // it.
+  if (base.starts_with("$swift."))
+    return {};
   return swift::Demangle::isSwiftSymbol(base) ? base : llvm::StringRef();
 }
 

@@ -80,6 +80,10 @@ public:
   /// language of this AST (e.g. anonymous namespaces).
   virtual std::string GetQualifiedName(llvm::StringRef name) = 0;
 
+  /// Whether a global variable takes the public symbol at its address as its
+  /// mangled name.
+  virtual bool HasMangledGlobalVariableNames() { return true; }
+
   /// Append the modules imported by the compile unit `cu_id`.
   virtual bool
   ParseImportedModules(PdbCompilandId cu_id,
