@@ -84,6 +84,13 @@ public:
   /// mangled name.
   virtual bool HasMangledGlobalVariableNames() { return true; }
 
+  /// Returns the type of the function whose linkage name is `mangled_name`,
+  /// for a language that mangles the type of a function into its name.
+  virtual CompilerType
+  GetFunctionTypeFromMangledName(llvm::StringRef mangled_name) {
+    return {};
+  }
+
   /// Returns the type of the typedef `id` named `name` that aliases
   /// `target_type`, or nullptr to make it a typedef named by its S_UDT.
   virtual lldb::TypeSP CreateTypedef(PdbGlobalSymId id, llvm::StringRef name,

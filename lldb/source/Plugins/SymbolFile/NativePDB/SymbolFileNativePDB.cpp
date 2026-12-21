@@ -606,6 +606,32 @@ FindLinkageNameLabel(const CompilandIndexItem &cci, uint32_t proc_offset,
   return std::nullopt;
 }
 
+/// Whether an S_ENVBLOCK in the procedure at \p proc_offset in \p cci says
+/// that the function throws ("thrown-type"), like a DW_TAG_thrown_type.
+static bool IsThrowingFunction(const CompilandIndexItem &cci,
+                               uint32_t proc_offset) {
+  CVSymbolArray syms =
+      limitSymbolArrayToScope(cci.m_debug_stream.getSymbolArray(), proc_offset);
+  syms.drop_front();
+  for (const CVSymbol &sym : syms) {
+    if (symbolOpensScope(sym.kind()))
+      break;
+    if (sym.kind() != S_ENVBLOCK)
+      continue;
+    EnvBlockSym env(SymbolRecordKind::EnvBlockSym);
+    if (llvm::Error err =
+            SymbolDeserializer::deserializeAs<EnvBlockSym>(sym, env)) {
+      LLDB_LOG_ERROR(GetLog(LLDBLog::Symbols), std::move(err),
+                     "Failed to deserialize EnvBlockSym record: {0}");
+      continue;
+    }
+    for (size_t i = 0; i + 1 < env.Fields.size(); i += 2)
+      if (env.Fields[i] == "thrown-type")
+        return true;
+  }
+  return false;
+}
+
 /// Returns the key/value pairs of the S_ENVBLOCK records that follow the def
 /// ranges of the local at \p local_offset in \p cci. Compilers describe there
 /// what no CodeView record can express: a location as a DWARF expression
@@ -741,22 +767,37 @@ lldb::FunctionSP SymbolFileNativePDB::CreateFunction(PdbCompilandSymId func_id,
         SegmentOffset(proc.Segment, proc.CodeOffset), proc.FunctionType);
   Mangled mangled(mangled_opt.value_or(proc.Name));
 
+  PdbAstBuilder *ast_builder = nullptr;
+  auto ts_or_err = GetTypeSystemForLanguage(comp_unit.GetLanguage());
+  if (!ts_or_err)
+    llvm::consumeError(ts_or_err.takeError());
+  else if (auto ts = *ts_or_err)
+    ast_builder = PdbAstBuilder::GetBuilder(*ts);
+
+  // The LF_PROCEDURE of a function is a C-like signature. A language that
+  // mangles the type of a function into its name gives it that type, as its
+  // DWARF parser does.
+  if (ast_builder && mangled_opt) {
+    if (CompilerType ct =
+            ast_builder->GetFunctionTypeFromMangledName(*mangled_opt)) {
+      Declaration decl;
+      func_type = MakeType(toOpaqueUid(func_id), ct.GetTypeName(), std::nullopt,
+                           nullptr, LLDB_INVALID_UID,
+                           lldb_private::Type::eEncodingIsUID, decl, ct,
+                           lldb_private::Type::ResolveState::Full);
+      m_types[toOpaqueUid(func_id)] = func_type;
+      func_type_uid = func_type->GetID();
+    }
+  }
+
   FunctionSP func_sp = std::make_shared<Function>(
       &comp_unit, toOpaqueUid(func_id), func_type_uid, mangled, func_type.get(),
-      func_addr, AddressRanges{AddressRange(func_addr, sol.length)});
+      func_addr, AddressRanges{AddressRange(func_addr, sol.length)},
+      IsThrowingFunction(*cci, func_id.offset));
 
   comp_unit.AddFunction(func_sp);
-  if (!func_type)
-    return func_sp;
-
-  auto ts_or_err = GetTypeSystemForLanguage(comp_unit.GetLanguage());
-  if (auto err = ts_or_err.takeError())
-    return func_sp;
-  auto ts = *ts_or_err;
-  if (ts) {
-    if (PdbAstBuilder *ast_builder = PdbAstBuilder::GetBuilder(*ts))
-      ast_builder->EnsureFunction(func_id);
-  }
+  if (func_type && ast_builder)
+    ast_builder->EnsureFunction(func_id);
 
   return func_sp;
 }

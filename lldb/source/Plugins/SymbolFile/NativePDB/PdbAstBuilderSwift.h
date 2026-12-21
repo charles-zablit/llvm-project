@@ -78,6 +78,11 @@ public:
   /// demangled public symbol as their name.
   bool HasMangledGlobalVariableNames() override { return false; }
 
+  /// The type of the Swift function `mangled_name`, as DWARFASTParserSwift
+  /// gives it.
+  CompilerType
+  GetFunctionTypeFromMangledName(llvm::StringRef mangled_name) override;
+
   /// Makes a Swift type alias of the S_UDT named by the mangled name of the
   /// alias, named like DWARFASTParserSwift names it: by the mangled name of the
   /// aliased type, which TypeSystemSwiftTypeRef::ResolveTypeAlias desugars to.

@@ -11,6 +11,8 @@
 #include "PdbUtil.h"
 #include "SymbolFileNativePDB.h"
 
+#include "Plugins/LanguageRuntime/Swift/SwiftLanguageRuntime.h"
+#include "Plugins/TypeSystem/Swift/SwiftDemangle.h"
 #include "Plugins/TypeSystem/Swift/TypeSystemSwiftTypeRef.h"
 #include "lldb/Core/Module.h"
 #include "lldb/Symbol/ObjectFile.h"
@@ -253,6 +255,24 @@ CompilerType PdbAstBuilderSwift::GetOrCreateType(PdbTypeSymId type) {
   if (ct)
     m_uid_to_type[uid] = ct;
   return ct;
+}
+
+CompilerType PdbAstBuilderSwift::GetFunctionTypeFromMangledName(
+    llvm::StringRef mangled_name) {
+  if (!swift::Demangle::isSwiftSymbol(mangled_name))
+    return {};
+  // TypeSystemSwiftTypeRef::GetFunctionTypeFromMangledSymbol can't be called
+  // from here: lldb-server links NativePDB without the Swift type system.
+  swift::Demangle::Demangler dem;
+  swift::Demangle::NodePointer type =
+      swift_demangle::GetFunctionTypeFromMangledSymbol(dem, mangled_name);
+  if (!type)
+    return {};
+  auto mangling = swift_demangle::GetMangledName(
+      dem, type, SwiftLanguageRuntime::GetManglingFlavor(mangled_name));
+  if (!mangling.isSuccess())
+    return {};
+  return m_swift_ts.GetTypeFromMangledTypename(ConstString(mangling.result()));
 }
 
 lldb::TypeSP PdbAstBuilderSwift::CreateTypedef(PdbGlobalSymId id,
