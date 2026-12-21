@@ -1353,6 +1353,20 @@ void CodeViewDebug::emitDebugInfoForFunction(const Function *GV,
       emitNullTerminatedSymbolName(OS, LinkageName);
       endSymbolRecord(LabelEnd);
     }
+
+    // DWARF gives a throwing function a DW_TAG_thrown_type, as its mangled name
+    // need not say that it throws.
+    if (CurrentSourceLanguage == SourceLanguage::Swift && SP &&
+        !SP->getThrownTypes().empty()) {
+      StringRef Thrown;
+      if (const auto *Ty = dyn_cast_or_null<DIType>(SP->getThrownTypes()[0])) {
+        Thrown = Ty->getName();
+        if (const auto *CTy = dyn_cast<DICompositeType>(Ty))
+          if (!CTy->getIdentifier().empty())
+            Thrown = CTy->getIdentifier();
+      }
+      emitEnvBlock({{"thrown-type", Thrown.empty() ? "?" : Thrown}});
+    }
     // END SWIFT
 
     emitInlinees(FI.Inlinees);
