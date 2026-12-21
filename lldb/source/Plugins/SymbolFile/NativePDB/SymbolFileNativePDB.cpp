@@ -71,7 +71,6 @@
 
 #if LLDB_ENABLE_SWIFT
 #include "PdbAstBuilderSwift.h"
-#include "swift/Demangling/Demangle.h"
 #endif
 
 using namespace lldb;
@@ -352,44 +351,14 @@ GetNestedTagDefinition(const NestedTypeRecord &Record,
   return std::move(child);
 }
 
-// Uses a heuristic based on the mangled name to identify
-// Swift types. Needed since types are commingled in the type stream.
-static bool IsSwiftType(PdbTypeSymId type_id, PdbIndex& index) {
+// Swift types are commingled with C++ types in the type stream.
+static bool IsSwiftType(PdbTypeSymId type_id, PdbIndex &index) {
 #if LLDB_ENABLE_SWIFT
-  TypeIndex ti = type_id.index;
-  if (ti.isSimple())
-    return false;
-  CVType cvt = index.tpi().getType(ti);
-  // Follow LF_MODIFIER to the underlying type.
-  if (cvt.kind() == LF_MODIFIER) {
-    ModifierRecord mfr;
-    llvm::cantFail(
-        TypeDeserializer::deserializeAs<ModifierRecord>(cvt, mfr));
-    return IsSwiftType(PdbTypeSymId(mfr.ModifiedType, false), index);
-  }
-  if (!llvm::is_contained({LF_STRUCTURE, LF_CLASS}, cvt.kind()))
-    return false;
-  ClassRecord cr;
-  llvm::cantFail(TypeDeserializer::deserializeAs<ClassRecord>(cvt, cr));
-  if (cr.hasUniqueName())
-    return swift::Demangle::isSwiftSymbol(cr.UniqueName);
-  // The definition of `$sxD` lacks the unique name of its forward declaration.
-  if (swift::Demangle::isSwiftSymbol(cr.Name))
-    return true;
-  auto unwrapped = PdbAstBuilderSwift::MaybeUnwrapBoundGeneric(cr, index.tpi());
-  // Deserialization failed.
-  if (!unwrapped) {
-    LLDB_LOG_ERROR(GetLog(LLDBLog::Symbols), unwrapped.takeError(),
-                   "Deserialization failure while checking for Swift bound generic: {0}");
-    return false;
-  }
-  // Doesn't match the shape.
-  return !unwrapped->empty();
+  return PdbAstBuilderSwift::IsSwiftType(type_id, index.tpi());
 #else
   return false;
 #endif
 }
-
 
 void SymbolFileNativePDB::Initialize() {
   PdbAstBuilder::RegisterPlugin(PdbAstBuilderClang::CreateInstance);

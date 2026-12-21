@@ -97,6 +97,9 @@ public:
   MaybeUnwrapBoundGeneric(const llvm::codeview::ClassRecord &cr,
                           llvm::pdb::TpiStream &tpi);
 
+  /// Whether `type` is a Swift type, judged by its mangled name.
+  static bool IsSwiftType(PdbTypeSymId type, llvm::pdb::TpiStream &tpi);
+
 private:
   SymbolFileNativePDB *GetSymbolFile();
   CompilerType CreateType(PdbTypeSymId type, llvm::pdb::TpiStream &tpi);

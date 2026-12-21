@@ -97,6 +97,38 @@ PdbAstBuilderSwift::MaybeUnwrapBoundGeneric(const ClassRecord &cr,
   return visitor.mangled_name;
 }
 
+bool PdbAstBuilderSwift::IsSwiftType(PdbTypeSymId type, TpiStream &tpi) {
+  TypeIndex ti = type.index;
+  if (ti.isSimple())
+    return false;
+  CVType cvt = tpi.getType(ti);
+  // Follow LF_MODIFIER to the underlying type.
+  if (cvt.kind() == LF_MODIFIER) {
+    ModifierRecord mfr;
+    llvm::cantFail(TypeDeserializer::deserializeAs<ModifierRecord>(cvt, mfr));
+    return IsSwiftType(PdbTypeSymId(mfr.ModifiedType, false), tpi);
+  }
+  if (!llvm::is_contained({LF_STRUCTURE, LF_CLASS}, cvt.kind()))
+    return false;
+  ClassRecord cr;
+  llvm::cantFail(TypeDeserializer::deserializeAs<ClassRecord>(cvt, cr));
+  if (cr.hasUniqueName())
+    return swift::Demangle::isSwiftSymbol(cr.UniqueName);
+  // The definition of `$sxD` lacks the unique name of its forward declaration.
+  if (swift::Demangle::isSwiftSymbol(cr.Name))
+    return true;
+  auto unwrapped = MaybeUnwrapBoundGeneric(cr, tpi);
+  // Deserialization failed.
+  if (!unwrapped) {
+    LLDB_LOG_ERROR(
+        GetLog(LLDBLog::Symbols), unwrapped.takeError(),
+        "Deserialization failure while checking for Swift bound generic: {0}");
+    return false;
+  }
+  // Doesn't match the shape.
+  return !unwrapped->empty();
+}
+
 char PdbAstBuilderSwift::ID;
 
 PdbAstBuilderSwift::PdbAstBuilderSwift(TypeSystemSwiftTypeRef &swift_ts)
