@@ -1918,10 +1918,46 @@ static bool shouldEmitUdt(const DIType *T) {
   return true;
 }
 
+// BEGIN SWIFT
+/// The mangled name of the Swift type alias that \p Ty is, through const and
+/// volatile (a `let` is const). CodeView lowers a typedef to the type it
+/// aliases, so variables lose the alias.
+static StringRef getSwiftTypeAliasName(const DIType *Ty) {
+  while (const auto *DT = dyn_cast_or_null<DIDerivedType>(Ty)) {
+    switch (DT->getTag()) {
+    case dwarf::DW_TAG_typedef:
+      if (DT->getName().starts_with("$s") || DT->getName().starts_with("$e"))
+        return DT->getName();
+      return {};
+    case dwarf::DW_TAG_const_type:
+    case dwarf::DW_TAG_volatile_type:
+      Ty = DT->getBaseType();
+      continue;
+    default:
+      return {};
+    }
+  }
+  return {};
+}
+// END SWIFT
+
 void CodeViewDebug::addToUDTs(const DIType *Ty) {
   // Don't record empty UDTs.
   if (Ty->getName().empty())
     return;
+  // BEGIN SWIFT
+  // lldb resolves a Swift type alias through the S_UDT of its mangled name, as
+  // through the DW_TAG_typedef in DWARF. Unlike MSVC, emit it into the globals
+  // stream whatever its scope, named only by the mangled name.
+  if (CurrentSourceLanguage == SourceLanguage::Swift &&
+      Ty->getTag() == dwarf::DW_TAG_typedef) {
+    StringRef Alias = getSwiftTypeAliasName(Ty);
+    if (!Alias.empty()) {
+      GlobalUDTs.emplace_back(Alias.str(), Ty);
+      return;
+    }
+  }
+  // END SWIFT
   if (!shouldEmitUdt(Ty))
     return;
 
@@ -3228,12 +3264,13 @@ void CodeViewDebug::emitLocalVariable(const FunctionInfo &FI,
   }
 
   // BEGIN SWIFT
-  // No def range can describe this location, so describe it in DWARF. lldb
-  // reads it as the location of the S_LOCAL right before it.
-  if (!Var.SwiftDWARFLocation.empty()) {
-    std::string Location = toHex(Var.SwiftDWARFLocation);
-    emitEnvBlock({{"dwarf-location", Location}});
-  }
+  // lldb reads these as the location that no def range can describe, in
+  // DWARF, and the type alias of the S_LOCAL right before them.
+  std::string Location = toHex(Var.SwiftDWARFLocation);
+  StringRef TypeAlias;
+  if (CurrentSourceLanguage == SourceLanguage::Swift)
+    TypeAlias = getSwiftTypeAliasName(Var.DIVar->getType());
+  emitEnvBlock({{"dwarf-location", Location}, {"type-alias", TypeAlias}});
   // END SWIFT
 }
 
@@ -3523,7 +3560,12 @@ void CodeViewDebug::emitDebugInfoForUDTs(
 #endif
   for (const auto &UDT : UDTs) {
     const DIType *T = UDT.second;
-    assert(shouldEmitUdt(T));
+    // BEGIN SWIFT
+    assert(
+        (shouldEmitUdt(T) || (CurrentSourceLanguage == SourceLanguage::Swift &&
+                              !getSwiftTypeAliasName(T).empty())) &&
+        "unexpected UDT");
+    // END SWIFT
     MCSymbol *UDTRecordEnd = beginSymbolRecord(SymbolKind::S_UDT);
     OS.AddComment("Type");
     OS.emitInt32(getCompleteTypeIndex(T).getIndex());
@@ -3763,6 +3805,14 @@ void CodeViewDebug::emitDebugInfoForGlobal(const CVGlobalVariable &CVGV) {
     const unsigned LengthOfDataRecord = 12;
     emitNullTerminatedSymbolName(OS, QualifiedName, LengthOfDataRecord);
     endSymbolRecord(DataEnd);
+
+    // BEGIN SWIFT
+    // lldb reads this as the type alias of the global named in the key: the
+    // linkers move S_GDATA32 to the globals stream, away from this record.
+    if (CurrentSourceLanguage == SourceLanguage::Swift)
+      emitEnvBlock({{"type-alias." + QualifiedName,
+                     getSwiftTypeAliasName(DIGV->getType())}});
+    // END SWIFT
   } else {
     const DIExpression *DIE = cast<const DIExpression *>(CVGV.GVInfo);
     assert(DIE->isConstant() &&
