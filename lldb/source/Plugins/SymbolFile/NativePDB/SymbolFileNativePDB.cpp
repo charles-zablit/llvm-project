@@ -637,6 +637,24 @@ GetLocalEnvFields(const CompilandIndexItem &cci, uint32_t local_offset) {
   return fields;
 }
 
+/// Whether \p ti is a const LF_MODIFIER. Swift emits a let binding with a
+/// const type, like a DW_TAG_const_type in DWARF.
+static bool IsConstType(TypeIndex ti, TpiStream &tpi) {
+  if (ti.isSimple())
+    return false;
+  CVType cvt = tpi.getType(ti);
+  if (cvt.kind() != LF_MODIFIER)
+    return false;
+  ModifierRecord mr;
+  if (llvm::Error err =
+          TypeDeserializer::deserializeAs<ModifierRecord>(cvt, mr)) {
+    LLDB_LOG_ERROR(GetLog(LLDBLog::Symbols), std::move(err),
+                   "Failed to deserialize ModifierRecord: {0}");
+    return false;
+  }
+  return (mr.Modifiers & ModifierOptions::Const) != ModifierOptions::None;
+}
+
 /// Returns the DWARF expression that \p hex encodes.
 static std::optional<DWARFExpression> MakeDWARFLocation(llvm::StringRef hex,
                                                         const ArchSpec &arch) {
@@ -1262,7 +1280,7 @@ VariableSP SymbolFileNativePDB::CreateGlobalVariable(PdbGlobalSymId var_id) {
   bool artificial = false;
   bool location_is_constant_data = false;
   bool static_member = false;
-  bool is_constant = false;
+  bool is_constant = IsConstType(ti, m_index->tpi());
   VariableSP var_sp = std::make_shared<Variable>(
       toOpaqueUid(var_id), var_name.c_str(), mangled_name.str().c_str(),
       type_sp, scope, comp_unit.get(), ranges, &decl, location, is_external,
@@ -3013,11 +3031,12 @@ VariableSP SymbolFileNativePDB::CreateLocalVariable(PdbCompilandSymId scope_id,
     }
   }
   bool static_member = false;
+  bool is_constant_var = IsConstType(var_info.type, m_index->tpi());
   Variable::RangeList scope_ranges;
   VariableSP var_sp = std::make_shared<Variable>(
       toOpaqueUid(var_id), name.c_str(), name.c_str(), sftype, var_scope, block,
       scope_ranges, &decl, var_info.location, external, artificial,
-      location_is_constant_data, static_member);
+      location_is_constant_data, static_member, is_constant_var);
   if (!is_param) {
     auto ts_or_err = GetTypeSystemForLanguage(comp_unit_sp->GetLanguage());
     if (auto err = ts_or_err.takeError())
