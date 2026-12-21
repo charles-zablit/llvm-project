@@ -1661,6 +1661,11 @@ void CodeViewDebug::collectVariableInfoFromMFTable(
 void CodeViewDebug::calculateRanges(
     LocalVariable &Var, const DbgValueHistoryMap::Entries &Entries) {
   const TargetRegisterInfo *TRI = Asm->MF->getSubtarget().getRegisterInfo();
+  // BEGIN SWIFT
+  // The location of a constant that S_CONSTANT can't hold. It describes the
+  // whole procedure, so it is only used if the variable has no def range.
+  std::string ImplicitValue;
+  // END SWIFT
 
   // Calculate the definition ranges.
   for (auto I = Entries.begin(), E = Entries.end(); I != E; ++I) {
@@ -1683,6 +1688,29 @@ void CodeViewDebug::calculateRanges(
       auto Op = DVInst->getDebugOperand(0);
       if (Op.isImm())
         Var.ConstantValue = APSInt(APInt(64, Op.getImm()), false);
+      // BEGIN SWIFT
+      // S_CONSTANT holds an integer of at most 64 bits, so floating-point and
+      // wider constants (Float, Double, Int128) had no location at all. For
+      // Swift, give lldb their bytes as a DWARF implicit value instead.
+      else if (CurrentSourceLanguage == SourceLanguage::Swift &&
+               DVInst->getDebugExpression()->getNumElements() == 0) {
+        std::optional<APInt> Bits;
+        if (Op.isFPImm())
+          Bits = Op.getFPImm()->getValueAPF().bitcastToAPInt();
+        else if (Op.isCImm())
+          Bits = Op.getCImm()->getValue();
+        if (Bits) {
+          unsigned Size = divideCeil(Bits->getBitWidth(), 8);
+          ImplicitValue.clear();
+          raw_string_ostream ExprOS(ImplicitValue);
+          ExprOS << char(dwarf::DW_OP_implicit_value);
+          encodeULEB128(Size, ExprOS);
+          for (unsigned I = 0; I < Size; ++I)
+            ExprOS << char(Bits->extractBitsAsZExtValue(
+                std::min(8u, Bits->getBitWidth() - I * 8), I * 8));
+        }
+      }
+      // END SWIFT
       continue;
     }
 
@@ -1742,6 +1770,11 @@ void CodeViewDebug::calculateRanges(
 
     // FIXME: Do more range combining.
   }
+
+  // BEGIN SWIFT
+  if (Var.DefRanges.empty() && Var.SwiftDWARFLocation.empty())
+    Var.SwiftDWARFLocation = std::move(ImplicitValue);
+  // END SWIFT
 }
 
 void CodeViewDebug::collectVariableInfo(const DISubprogram *SP) {
