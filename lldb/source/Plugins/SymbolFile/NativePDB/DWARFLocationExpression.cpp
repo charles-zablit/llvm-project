@@ -116,6 +116,10 @@ GetIntegralTypeInfo(TypeIndex ti, TpiStream &tpi) {
     ClassRecord cr;
     if (auto err = TypeDeserializer::deserializeAs<ClassRecord>(cvt, cr))
       return std::move(err);
+    // An empty record, such as an empty struct or the wrapper of a bound
+    // generic one, has no bytes to hold.
+    if (!cr.isForwardRef() && cr.getSize() == 0)
+      return std::make_pair(size_t(0), false);
     if (!cr.hasUniqueName() || !swift::Demangle::isSwiftSymbol(cr.UniqueName))
       return llvm::make_error<llvm::StringError>(
           "Class/structure type is not a Swift type",
@@ -146,6 +150,10 @@ GetIntegralTypeInfo(TypeIndex ti, TpiStream &tpi) {
       return std::make_pair(cr.getSize(), true);
     if (llvm::is_contained(kUnsignedIntTypes, name))
       return std::make_pair(cr.getSize(), false);
+    // CodeView makes an S_CONSTANT of a constant that fits in a register, so
+    // a small value type such as an enum holds its bytes.
+    if (cr.getSize() <= 8)
+      return std::make_pair(size_t(cr.getSize()), false);
     return llvm::make_error<llvm::StringError>(
         "Swift type is not an integral type", llvm::inconvertibleErrorCode());
   }
