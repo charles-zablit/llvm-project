@@ -1159,6 +1159,13 @@ void CodeViewDebug::emitInlinedCallSite(const FunctionInfo &FI,
 
   endSymbolRecord(InlineEnd);
 
+  // BEGIN SWIFT
+  // LF_FUNC_ID names an inlinee by its display name, so give lldb the
+  // linkage name of a Swift inlinee in an S_ENVBLOCK inside the inline site.
+  if (CurrentSourceLanguage == SourceLanguage::Swift)
+    emitEnvBlock({{"linkage-name", Site.Inlinee->getLinkageName()}});
+  // END SWIFT
+
   emitLocalVariableList(FI, Site.InlinedLocals);
 
   // Recurse on child inlined call sites before closing the scope.
