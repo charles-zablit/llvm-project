@@ -606,43 +606,49 @@ FindLinkageNameLabel(const CompilandIndexItem &cci, uint32_t proc_offset,
   return std::nullopt;
 }
 
-/// Returns the location of the local at \p local_offset in \p cci from the
-/// S_ENVBLOCK that follows its def ranges, which describes in DWARF a location
-/// that no def range can express.
-static std::optional<DWARFExpression>
-FindDWARFLocation(const CompilandIndexItem &cci, uint32_t local_offset,
-                  const ArchSpec &arch) {
+/// Returns the key/value pairs of the S_ENVBLOCK records that follow the def
+/// ranges of the local at \p local_offset in \p cci. Compilers describe there
+/// what no CodeView record can express: a location as a DWARF expression
+/// ("dwarf-location") or the type alias of the local ("type-alias").
+static llvm::StringMap<std::string>
+GetLocalEnvFields(const CompilandIndexItem &cci, uint32_t local_offset) {
+  llvm::StringMap<std::string> fields;
   const CVSymbolArray &syms = cci.m_debug_stream.getSymbolArray();
   auto it = syms.at(local_offset);
   if (it == syms.end())
-    return std::nullopt;
+    return fields;
   for (++it; it != syms.end(); ++it) {
     CVSymbol sym = *it;
     if ((sym.kind() >= S_DEFRANGE && sym.kind() <= S_DEFRANGE_REGISTER_REL) ||
         sym.kind() == S_DEFRANGE_REGISTER_REL_INDIR)
       continue;
     if (sym.kind() != S_ENVBLOCK)
-      return std::nullopt;
+      break;
     EnvBlockSym env(SymbolRecordKind::EnvBlockSym);
     if (llvm::Error err =
             SymbolDeserializer::deserializeAs<EnvBlockSym>(sym, env)) {
       LLDB_LOG_ERROR(GetLog(LLDBLog::Symbols), std::move(err),
                      "Failed to deserialize EnvBlockSym record: {0}");
-      return std::nullopt;
+      break;
     }
-    if (env.Fields.size() < 2 || env.Fields[0] != "dwarf-location")
-      return std::nullopt;
-    std::string bytes;
-    if (!llvm::tryGetFromHex(env.Fields[1], bytes))
-      return std::nullopt;
-    auto buffer = std::make_shared<DataBufferHeap>(bytes.data(), bytes.size());
-    DataExtractor extractor(buffer, arch.GetByteOrder(),
-                            arch.GetAddressByteSize());
-    DWARFExpression expr(extractor);
-    expr.SetRegisterKind(lldb::eRegisterKindDWARF);
-    return expr;
+    for (size_t i = 0; i + 1 < env.Fields.size(); i += 2)
+      fields[env.Fields[i]] = env.Fields[i + 1].str();
   }
-  return std::nullopt;
+  return fields;
+}
+
+/// Returns the DWARF expression that \p hex encodes.
+static std::optional<DWARFExpression> MakeDWARFLocation(llvm::StringRef hex,
+                                                        const ArchSpec &arch) {
+  std::string bytes;
+  if (!llvm::tryGetFromHex(hex, bytes))
+    return std::nullopt;
+  auto buffer = std::make_shared<DataBufferHeap>(bytes.data(), bytes.size());
+  DataExtractor extractor(buffer, arch.GetByteOrder(),
+                          arch.GetAddressByteSize());
+  DWARFExpression expr(extractor);
+  expr.SetRegisterKind(lldb::eRegisterKindDWARF);
+  return expr;
 }
 
 /// Returns the linkage name of the inlinee of the S_INLINESITE at
@@ -1230,6 +1236,9 @@ VariableSP SymbolFileNativePDB::CreateGlobalVariable(PdbGlobalSymId var_id) {
   PdbTypeSymId tid(ti, false);
   SymbolFileTypeSP type_sp =
       std::make_shared<SymbolFileType>(*this, toOpaqueUid(tid));
+  // CodeView gives the global the type that its type alias aliases.
+  if (TypeSP alias = FindTypeAlias(FindGlobalTypeAlias(cci, name)))
+    type_sp = std::make_shared<SymbolFileType>(*this, alias->GetID());
   Variable::RangeList ranges;
   auto ts_or_err = GetTypeSystemForLanguage(comp_unit->GetLanguage());
   if (auto err = ts_or_err.takeError())
@@ -2714,6 +2723,22 @@ void SymbolFileNativePDB::AppendFunctionForProcRef(PdbGlobalSymId global,
   sc_list.Append(sc);
 }
 
+/// Whether the type system of \p type supports a language of \p query: a
+/// query for a Clang type must not find a Swift type alias of the same name.
+static bool LanguageMatches(const TypeQuery &query, Type &type) {
+  if (!query.HasLanguage())
+    return true;
+  auto ts = type.GetForwardCompilerType().GetTypeSystem();
+  if (!ts)
+    return true;
+  for (int i = 0; i < lldb::eNumLanguageTypes; ++i) {
+    auto language = static_cast<lldb::LanguageType>(i);
+    if (query.LanguageMatches(language) && ts->SupportsLanguage(language))
+      return true;
+  }
+  return false;
+}
+
 void SymbolFileNativePDB::FindTypes(const lldb_private::TypeQuery &query,
                                     lldb_private::TypeResults &results) {
 
@@ -2730,7 +2755,7 @@ void SymbolFileNativePDB::FindTypes(const lldb_private::TypeQuery &query,
     m_type_mangled_names.GetValues(query.GetTypeBasename(), matches);
     for (uint32_t match_idx : matches) {
       TypeSP type_sp = GetOrCreateType(TypeIndex(match_idx));
-      if (!type_sp)
+      if (!type_sp || !LanguageMatches(query, *type_sp))
         continue;
       results.InsertUnique(type_sp);
       if (results.Done(query))
@@ -2752,7 +2777,7 @@ void SymbolFileNativePDB::FindTypes(const lldb_private::TypeQuery &query,
 
     if (query.ContextMatches(context)) {
       TypeSP type_sp = GetOrCreateType(TypeIndex(match_idx));
-      if (!type_sp)
+      if (!type_sp || !LanguageMatches(query, *type_sp))
         continue;
 
       results.InsertUnique(type_sp);
@@ -2770,7 +2795,7 @@ void SymbolFileNativePDB::FindTypes(const lldb_private::TypeQuery &query,
       continue;
 
     TypeSP type_sp = GetOrCreateTypedef(global);
-    if (!type_sp)
+    if (!type_sp || !LanguageMatches(query, *type_sp))
       continue;
 
     results.InsertUnique(type_sp);
@@ -2905,6 +2930,7 @@ VariableSP SymbolFileNativePDB::CreateLocalVariable(PdbCompilandSymId scope_id,
 
   VariableInfo var_info;
   bool location_is_constant_data = is_constant;
+  llvm::StringMap<std::string> env_fields;
 
   if (is_constant) {
     CVSymbol sym = cii->m_debug_stream.readSymbolAtOffset(var_id.offset);
@@ -2942,10 +2968,12 @@ VariableSP SymbolFileNativePDB::CreateLocalVariable(PdbCompilandSymId scope_id,
     Function *func = func_block->CalculateSymbolContextFunction();
     if (!func)
       return nullptr;
-    if (std::optional<DWARFExpression> expr =
-            FindDWARFLocation(*cii, var_id.offset, module->GetArchitecture()))
-      var_info.location =
-          DWARFExpressionList(module, std::move(*expr), nullptr);
+    env_fields = GetLocalEnvFields(*cii, var_id.offset);
+    if (auto it = env_fields.find("dwarf-location"); it != env_fields.end())
+      if (std::optional<DWARFExpression> expr =
+              MakeDWARFLocation(it->second, module->GetArchitecture()))
+        var_info.location =
+            DWARFExpressionList(module, std::move(*expr), nullptr);
     // Use empty dwarf expr if optimized away so that it won't be filtered out
     // when lookuping local variables in this scope.
     if (!var_info.location.IsValid())
@@ -2957,6 +2985,10 @@ VariableSP SymbolFileNativePDB::CreateLocalVariable(PdbCompilandSymId scope_id,
   TypeSP type_sp = GetOrCreateType(var_info.type);
   if (!type_sp)
     return nullptr;
+  // CodeView gives the local the type that its type alias aliases.
+  if (auto it = env_fields.find("type-alias"); it != env_fields.end())
+    if (TypeSP alias = FindTypeAlias(it->second))
+      type_sp = alias;
   std::string name = var_info.name.str();
   Declaration decl;
   SymbolFileTypeSP sftype =
@@ -3090,6 +3122,59 @@ SymbolFileNativePDB::GetOrCreateLocalStaticVariable(PdbCompilandSymId scope_id,
   return var_sp;
 }
 
+TypeSP SymbolFileNativePDB::FindTypeAlias(llvm::StringRef name) {
+  if (name.empty())
+    return nullptr;
+  BuildParentMap();
+  std::vector<uint32_t> gids;
+  m_typedef_base_names.GetValues(ConstString(name), gids);
+  for (uint32_t gid : gids)
+    if (TypeSP type = GetOrCreateTypedef(PdbGlobalSymId{gid, false}))
+      return type;
+  return nullptr;
+}
+
+llvm::StringRef
+SymbolFileNativePDB::FindGlobalTypeAlias(const CompilandIndexItem &cci,
+                                         llvm::StringRef name) {
+  // Compilers key the type alias of a global by its name in an S_ENVBLOCK of
+  // the compile unit, as the linker moves the S_GDATA32 to the globals stream.
+  auto [it, inserted] = m_global_type_aliases.try_emplace(cci.m_id.modi);
+  llvm::StringMap<std::string> &aliases = it->second;
+  if (inserted) {
+    unsigned depth = 0;
+    for (const CVSymbol &sym : cci.m_debug_stream.getSymbolArray()) {
+      if (symbolOpensScope(sym.kind())) {
+        ++depth;
+        continue;
+      }
+      if (symbolEndsScope(sym.kind())) {
+        if (depth)
+          --depth;
+        continue;
+      }
+      if (depth || sym.kind() != S_ENVBLOCK)
+        continue;
+      EnvBlockSym env(SymbolRecordKind::EnvBlockSym);
+      if (llvm::Error err =
+              SymbolDeserializer::deserializeAs<EnvBlockSym>(sym, env)) {
+        LLDB_LOG_ERROR(GetLog(LLDBLog::Symbols), std::move(err),
+                       "Failed to deserialize EnvBlockSym record: {0}");
+        continue;
+      }
+      for (size_t i = 0; i + 1 < env.Fields.size(); i += 2) {
+        llvm::StringRef key = env.Fields[i];
+        if (key.consume_front("type-alias."))
+          aliases[key] = env.Fields[i + 1].str();
+      }
+    }
+  }
+  auto found = aliases.find(name);
+  if (found == aliases.end())
+    return {};
+  return found->second;
+}
+
 TypeSP SymbolFileNativePDB::CreateTypedef(PdbGlobalSymId id) {
   CVSymbol sym = m_index->ReadSymbolRecord(id);
   if (sym.kind() != S_UDT) {
@@ -3106,6 +3191,25 @@ TypeSP SymbolFileNativePDB::CreateTypedef(PdbGlobalSymId id) {
   UDTSym udt = std::move(*udt_or_err);
 
   TypeSP target_type = GetOrCreateType(udt.Type);
+
+  // A typedef named by a mangled name, such as a Swift type alias, belongs to
+  // the language of the mangling.
+  llvm::StringRef base_name = udt.Name.rsplit("::").second;
+  if (base_name.empty())
+    base_name = udt.Name;
+  Mangled::ManglingScheme scheme = Mangled::GetManglingScheme(base_name);
+  if (target_type && scheme != Mangled::eManglingSchemeNone) {
+    auto lang_ts_or_err =
+        GetTypeSystemForLanguage(Mangled::GetLanguageForManglingScheme(scheme));
+    if (!lang_ts_or_err) {
+      llvm::consumeError(lang_ts_or_err.takeError());
+    } else if (auto lang_ts = *lang_ts_or_err) {
+      if (PdbAstBuilder *ast_builder = PdbAstBuilder::GetBuilder(*lang_ts))
+        if (TypeSP type =
+                ast_builder->CreateTypedef(id, base_name, target_type))
+          return type;
+    }
+  }
 
   auto ts_or_err = GetTypeSystemForLanguage(lldb::eLanguageTypeC_plus_plus);
   if (auto err = ts_or_err.takeError())

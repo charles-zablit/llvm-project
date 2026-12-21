@@ -21,6 +21,7 @@
 #include "CompileUnitIndex.h"
 #include "PdbAstBuilder.h"
 #include "PdbIndex.h"
+#include <map>
 #include <optional>
 #include <set>
 
@@ -281,6 +282,11 @@ private:
                                        PdbCompilandSymId var_id, bool is_param,
                                        bool is_constant = false);
   lldb::TypeSP CreateTypedef(PdbGlobalSymId id);
+  /// Returns the typedef whose S_UDT is named \p name.
+  lldb::TypeSP FindTypeAlias(llvm::StringRef name);
+  /// Returns the name of the type alias of the global \p name of \p cci.
+  llvm::StringRef FindGlobalTypeAlias(const CompilandIndexItem &cci,
+                                      llvm::StringRef name);
   lldb::CompUnitSP CreateCompileUnit(const CompilandIndexItem &cci);
   lldb::TypeSP CreateType(PdbTypeSymId type_id, CompilerType ct);
   lldb::TypeSP CreateAndCacheType(PdbTypeSymId type_id);
@@ -382,6 +388,8 @@ private:
   lldb_private::UniqueCStringMap<uint32_t> m_type_base_names;
   /// Unique name that is a mangled name -> type index of its records.
   lldb_private::UniqueCStringMap<uint32_t> m_type_mangled_names;
+  /// Compiland -> global -> name of the type alias of the global.
+  std::map<uint16_t, llvm::StringMap<std::string>> m_global_type_aliases;
   /// typedef basename -> Global ID(s) of its S_UDT
   lldb_private::UniqueCStringMap<uint32_t> m_typedef_base_names;
   /// Qualified name of a scope of a typedef -> Global ID of a typedef in it.

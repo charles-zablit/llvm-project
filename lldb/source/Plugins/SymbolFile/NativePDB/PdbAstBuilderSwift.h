@@ -78,6 +78,12 @@ public:
   /// demangled public symbol as their name.
   bool HasMangledGlobalVariableNames() override { return false; }
 
+  /// Makes a Swift type alias of the S_UDT named by the mangled name of the
+  /// alias, named like DWARFASTParserSwift names it: by the mangled name of the
+  /// aliased type, which TypeSystemSwiftTypeRef::ResolveTypeAlias desugars to.
+  lldb::TypeSP CreateTypedef(PdbGlobalSymId id, llvm::StringRef name,
+                             lldb::TypeSP target_type) override;
+
   void Dump(Stream &stream, llvm::StringRef filter, bool show_color) override;
 
   bool

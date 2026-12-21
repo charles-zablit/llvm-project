@@ -84,6 +84,13 @@ public:
   /// mangled name.
   virtual bool HasMangledGlobalVariableNames() { return true; }
 
+  /// Returns the type of the typedef `id` named `name` that aliases
+  /// `target_type`, or nullptr to make it a typedef named by its S_UDT.
+  virtual lldb::TypeSP CreateTypedef(PdbGlobalSymId id, llvm::StringRef name,
+                                     lldb::TypeSP target_type) {
+    return nullptr;
+  }
+
   /// Append the modules imported by the compile unit `cu_id`.
   virtual bool
   ParseImportedModules(PdbCompilandId cu_id,

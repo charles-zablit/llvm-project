@@ -255,6 +255,27 @@ CompilerType PdbAstBuilderSwift::GetOrCreateType(PdbTypeSymId type) {
   return ct;
 }
 
+lldb::TypeSP PdbAstBuilderSwift::CreateTypedef(PdbGlobalSymId id,
+                                               llvm::StringRef name,
+                                               lldb::TypeSP target_type) {
+  if (!target_type || !swift::Demangle::isSwiftSymbol(name))
+    return nullptr;
+  SymbolFileNativePDB *pdb = GetSymbolFile();
+  if (!pdb)
+    return nullptr;
+  CompilerType alias = m_swift_ts.GetTypeFromMangledTypename(ConstString(name));
+  ConstString target_name =
+      target_type->GetForwardCompilerType().GetMangledTypeName();
+  if (!alias || !target_name)
+    return nullptr;
+  Declaration decl;
+  return pdb->MakeType(
+      toOpaqueUid(id), target_name,
+      llvm::expectedToOptional(target_type->GetByteSize(nullptr)), nullptr,
+      LLDB_INVALID_UID, Type::eEncodingIsUID, decl, alias,
+      Type::ResolveState::Full);
+}
+
 void PdbAstBuilderSwift::Dump(Stream &stream, llvm::StringRef filter,
                               bool show_color) {
   m_swift_ts.Dump(stream.AsRawOstream(), filter, show_color);
