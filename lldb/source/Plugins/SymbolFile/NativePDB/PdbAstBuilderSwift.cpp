@@ -97,6 +97,16 @@ PdbAstBuilderSwift::MaybeUnwrapBoundGeneric(const ClassRecord &cr,
   return visitor.mangled_name;
 }
 
+// The definition of a type such as `$sxD` lacks the unique name of its forward
+// declaration and is named by its mangled name, which CodeView qualifies with
+// the enclosing types (`a::Outer::$s1a5OuterV5InnerVyx_GD`).
+static llvm::StringRef GetMangledRecordName(llvm::StringRef name) {
+  llvm::StringRef base = name.rsplit("::").second;
+  if (base.empty())
+    base = name;
+  return swift::Demangle::isSwiftSymbol(base) ? base : llvm::StringRef();
+}
+
 bool PdbAstBuilderSwift::IsSwiftType(PdbTypeSymId type, TpiStream &tpi) {
   TypeIndex ti = type.index;
   if (ti.isSimple())
@@ -108,14 +118,23 @@ bool PdbAstBuilderSwift::IsSwiftType(PdbTypeSymId type, TpiStream &tpi) {
     llvm::cantFail(TypeDeserializer::deserializeAs<ModifierRecord>(cvt, mfr));
     return IsSwiftType(PdbTypeSymId(mfr.ModifiedType, false), tpi);
   }
+  if (cvt.kind() == LF_ENUM) {
+    EnumRecord er;
+    if (llvm::Error err =
+            TypeDeserializer::deserializeAs<EnumRecord>(cvt, er)) {
+      LLDB_LOG_ERROR(GetLog(LLDBLog::Symbols), std::move(err),
+                     "Failed to deserialize EnumRecord: {0}");
+      return false;
+    }
+    return er.hasUniqueName() && swift::Demangle::isSwiftSymbol(er.UniqueName);
+  }
   if (!llvm::is_contained({LF_STRUCTURE, LF_CLASS}, cvt.kind()))
     return false;
   ClassRecord cr;
   llvm::cantFail(TypeDeserializer::deserializeAs<ClassRecord>(cvt, cr));
   if (cr.hasUniqueName())
     return swift::Demangle::isSwiftSymbol(cr.UniqueName);
-  // The definition of `$sxD` lacks the unique name of its forward declaration.
-  if (swift::Demangle::isSwiftSymbol(cr.Name))
+  if (!GetMangledRecordName(cr.Name).empty())
     return true;
   auto unwrapped = MaybeUnwrapBoundGeneric(cr, tpi);
   // Deserialization failed.
@@ -153,8 +172,9 @@ CompilerType PdbAstBuilderSwift::CreateType(PdbTypeSymId type,
     }
     if (cr.hasUniqueName()) {
       decorated = cr.UniqueName;
-    } else if (swift::Demangle::isSwiftSymbol(cr.Name)) {
-      decorated = cr.Name;
+    } else if (llvm::StringRef name = GetMangledRecordName(cr.Name);
+               !name.empty()) {
+      decorated = name;
     } else {
       auto unwrapped = MaybeUnwrapBoundGeneric(cr, tpi);
       if (!unwrapped) {

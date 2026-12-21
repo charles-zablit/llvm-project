@@ -25,13 +25,18 @@
 #include "lldb/Symbol/SymbolVendor.h"
 #include "lldb/Symbol/Variable.h"
 #include "lldb/Symbol/VariableList.h"
+#include "lldb/Utility/Args.h"
+#include "lldb/Utility/DataBufferHeap.h"
+#include "lldb/Utility/DataExtractor.h"
 #include "lldb/Utility/LLDBLog.h"
 #include "lldb/Utility/Log.h"
+#include "lldb/Utility/OptionParsing.h"
 
 #include "clang/Basic/ABI.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallVector.h"
+#include "llvm/ADT/StringExtras.h"
 #include "llvm/DebugInfo/CodeView/CVRecord.h"
 #include "llvm/DebugInfo/CodeView/CVTypeVisitor.h"
 #include "llvm/DebugInfo/CodeView/DebugLinesSubsection.h"
@@ -571,6 +576,75 @@ Block *SymbolFileNativePDB::CreateBlock(PdbCompilandSymId block_id) {
   return nullptr;
 }
 
+/// Returns the name of an S_LABEL32 at the entry of the procedure \p proc, at
+/// \p proc_offset in \p cci, if it is a mangled name. CodeView names procedures
+/// by their display name, and only external functions have a public symbol
+/// with their mangled name, so compilers can name the entry of a procedure with
+/// its linkage name.
+static std::optional<llvm::StringRef>
+FindLinkageNameLabel(const CompilandIndexItem &cci, uint32_t proc_offset,
+                     const ProcSym &proc) {
+  CVSymbolArray syms =
+      limitSymbolArrayToScope(cci.m_debug_stream.getSymbolArray(), proc_offset);
+  syms.drop_front();
+  for (const CVSymbol &sym : syms) {
+    if (symbolOpensScope(sym.kind()))
+      break;
+    if (sym.kind() != S_LABEL32)
+      continue;
+    LabelSym label(SymbolRecordKind::LabelSym);
+    if (llvm::Error err =
+            SymbolDeserializer::deserializeAs<LabelSym>(sym, label)) {
+      LLDB_LOG_ERROR(GetLog(LLDBLog::Symbols), std::move(err),
+                     "Failed to deserialize LabelSym record: {0}");
+      continue;
+    }
+    if (label.CodeOffset == proc.CodeOffset && label.Segment == proc.Segment &&
+        Mangled::IsMangledName(label.Name))
+      return label.Name;
+  }
+  return std::nullopt;
+}
+
+/// Returns the location of the local at \p local_offset in \p cci from the
+/// S_ENVBLOCK that follows its def ranges, which describes in DWARF a location
+/// that no def range can express.
+static std::optional<DWARFExpression>
+FindDWARFLocation(const CompilandIndexItem &cci, uint32_t local_offset,
+                  const ArchSpec &arch) {
+  const CVSymbolArray &syms = cci.m_debug_stream.getSymbolArray();
+  auto it = syms.at(local_offset);
+  if (it == syms.end())
+    return std::nullopt;
+  for (++it; it != syms.end(); ++it) {
+    CVSymbol sym = *it;
+    if ((sym.kind() >= S_DEFRANGE && sym.kind() <= S_DEFRANGE_REGISTER_REL) ||
+        sym.kind() == S_DEFRANGE_REGISTER_REL_INDIR)
+      continue;
+    if (sym.kind() != S_ENVBLOCK)
+      return std::nullopt;
+    EnvBlockSym env(SymbolRecordKind::EnvBlockSym);
+    if (llvm::Error err =
+            SymbolDeserializer::deserializeAs<EnvBlockSym>(sym, env)) {
+      LLDB_LOG_ERROR(GetLog(LLDBLog::Symbols), std::move(err),
+                     "Failed to deserialize EnvBlockSym record: {0}");
+      return std::nullopt;
+    }
+    if (env.Fields.size() < 2 || env.Fields[0] != "dwarf-location")
+      return std::nullopt;
+    std::string bytes;
+    if (!llvm::tryGetFromHex(env.Fields[1], bytes))
+      return std::nullopt;
+    auto buffer = std::make_shared<DataBufferHeap>(bytes.data(), bytes.size());
+    DataExtractor extractor(buffer, arch.GetByteOrder(),
+                            arch.GetAddressByteSize());
+    DWARFExpression expr(extractor);
+    expr.SetRegisterKind(lldb::eRegisterKindDWARF);
+    return expr;
+  }
+  return std::nullopt;
+}
+
 lldb::FunctionSP SymbolFileNativePDB::CreateFunction(PdbCompilandSymId func_id,
                                                      CompileUnit &comp_unit) {
   const CompilandIndexItem *cci =
@@ -613,8 +687,11 @@ lldb::FunctionSP SymbolFileNativePDB::CreateFunction(PdbCompilandSymId func_id,
       func_type_uid = toOpaqueUid(sig_id);
   }
 
-  std::optional<llvm::StringRef> mangled_opt = FindMangledSymbol(
-      SegmentOffset(proc.Segment, proc.CodeOffset), proc.FunctionType);
+  std::optional<llvm::StringRef> mangled_opt =
+      FindLinkageNameLabel(*cci, func_id.offset, proc);
+  if (!mangled_opt)
+    mangled_opt = FindMangledSymbol(
+        SegmentOffset(proc.Segment, proc.CodeOffset), proc.FunctionType);
   Mangled mangled(mangled_opt.value_or(proc.Name));
 
   FunctionSP func_sp = std::make_shared<Function>(
@@ -1923,6 +2000,99 @@ SymbolFileNativePDB::GetCompilerContextForUID(lldb::user_id_t uid) {
   return ast_builder->GetCompilerContextForUID(id);
 }
 
+/// Returns the command line in the LF_BUILDINFO of \p cci.
+static std::optional<std::string>
+GetCommandLine(PdbIndex &index, const CompilandIndexItem &cci) {
+  if (cci.m_build_info.size() <= BuildInfoRecord::CommandLine)
+    return std::nullopt;
+  LazyRandomTypeCollection &ids = index.ipi().typeCollection();
+  auto read_string = [&](TypeIndex ti) -> std::optional<StringIdRecord> {
+    std::optional<CVType> cvt = ids.tryGetType(ti);
+    if (!cvt || cvt->kind() != LF_STRING_ID)
+      return std::nullopt;
+    StringIdRecord sir;
+    if (llvm::Error err =
+            TypeDeserializer::deserializeAs<StringIdRecord>(*cvt, sir)) {
+      LLDB_LOG_ERROR(GetLog(LLDBLog::Symbols), std::move(err),
+                     "Failed to deserialize StringIdRecord: {0}");
+      return std::nullopt;
+    }
+    return sir;
+  };
+  std::optional<StringIdRecord> sir =
+      read_string(cci.m_build_info[BuildInfoRecord::CommandLine]);
+  if (!sir)
+    return std::nullopt;
+  std::string command_line;
+  // A long string starts with an LF_SUBSTR_LIST of its first parts.
+  std::optional<CVType> list =
+      sir->Id.isNoneType() ? std::nullopt : ids.tryGetType(sir->Id);
+  if (list && list->kind() == LF_SUBSTR_LIST) {
+    StringListRecord slr;
+    if (llvm::Error err =
+            TypeDeserializer::deserializeAs<StringListRecord>(*list, slr)) {
+      LLDB_LOG_ERROR(GetLog(LLDBLog::Symbols), std::move(err),
+                     "Failed to deserialize StringListRecord: {0}");
+      return std::nullopt;
+    }
+    for (TypeIndex part : slr.StringIndices)
+      if (std::optional<StringIdRecord> part_sir = read_string(part))
+        command_line += part_sir->String;
+  }
+  command_line += sir->String;
+  if (command_line.empty())
+    return std::nullopt;
+  return command_line;
+}
+
+bool SymbolFileNativePDB::GetCompileOption(const char *option,
+                                           std::string &value,
+                                           CompileUnit *cu) {
+  value.clear();
+  std::lock_guard<std::recursive_mutex> guard(GetModuleMutex());
+  auto find_in = [&](const CompilandIndexItem &cci) {
+    std::optional<std::string> command_line = GetCommandLine(*m_index, cci);
+    if (!command_line || !llvm::StringRef(*command_line).contains(option))
+      return false;
+    Args args(*command_line);
+    OptionParsing::GetOptionValueAsString(args, option, value);
+    return true;
+  };
+  if (cu) {
+    PdbSymUid uid(cu->GetID());
+    if (uid.kind() != PdbSymUidKind::Compiland)
+      return false;
+    CompilandIndexItem *cci =
+        m_index->compilands().GetCompiland(uid.asCompiland().modi);
+    return cci && find_in(*cci);
+  }
+  for (uint32_t modi = 0; modi < m_index->dbi().modules().getModuleCount();
+       ++modi)
+    if (find_in(m_index->compilands().GetOrCreateCompiland(modi)))
+      return true;
+  return false;
+}
+
+void SymbolFileNativePDB::GetCompileOptions(
+    std::unordered_map<lldb::CompUnitSP, lldb_private::Args> &args) {
+  std::lock_guard<std::recursive_mutex> guard(GetModuleMutex());
+  for (uint32_t i = 0, e = GetNumCompileUnits(); i < e; ++i) {
+    CompUnitSP cu = GetCompileUnitAtIndex(i);
+    if (!cu)
+      continue;
+    PdbSymUid uid(cu->GetID());
+    if (uid.kind() != PdbSymUidKind::Compiland)
+      continue;
+    CompilandIndexItem *cci =
+        m_index->compilands().GetCompiland(uid.asCompiland().modi);
+    if (!cci)
+      continue;
+    if (std::optional<std::string> command_line =
+            GetCommandLine(*m_index, *cci))
+      args.insert({cu, Args(*command_line)});
+  }
+}
+
 void SymbolFileNativePDB::ParseInlineSite(PdbCompilandSymId id,
                                           Address func_addr) {
   lldb::user_id_t opaque_uid = toOpaqueUid(id);
@@ -2322,6 +2492,9 @@ void SymbolFileNativePDB::CacheGlobalBaseNames() {
 
     m_func_base_names.Append(ConstString(basename), gid);
     m_func_full_names.Append(ConstString(proc.Name), gid);
+    if (std::optional<llvm::StringRef> label =
+            FindLinkageNameLabel(cci, ref.SymOffset, proc))
+      m_func_full_names.Append(ConstString(*label), gid);
 
     // To see if this is a member function, check the type.
     auto type = m_index->tpi().getType(proc.FunctionType);
@@ -2527,6 +2700,20 @@ void SymbolFileNativePDB::FindTypes(const lldb_private::TypeQuery &query,
 
   BuildParentMap();
 
+  if (query.GetSearchByMangledName()) {
+    std::vector<uint32_t> matches;
+    m_type_mangled_names.GetValues(query.GetTypeBasename(), matches);
+    for (uint32_t match_idx : matches) {
+      TypeSP type_sp = GetOrCreateType(TypeIndex(match_idx));
+      if (!type_sp)
+        continue;
+      results.InsertUnique(type_sp);
+      if (results.Done(query))
+        return;
+    }
+    return;
+  }
+
   // We can't query for the full name because the type might reside
   // in an anonymous namespace. Search for the basename in our map and check the
   // matching types afterwards.
@@ -2730,6 +2917,10 @@ VariableSP SymbolFileNativePDB::CreateLocalVariable(PdbCompilandSymId scope_id,
     Function *func = func_block->CalculateSymbolContextFunction();
     if (!func)
       return nullptr;
+    if (std::optional<DWARFExpression> expr =
+            FindDWARFLocation(*cii, var_id.offset, module->GetArchitecture()))
+      var_info.location =
+          DWARFExpressionList(module, std::move(*expr), nullptr);
     // Use empty dwarf expr if optimized away so that it won't be filtered out
     // when lookuping local variables in this scope.
     if (!var_info.location.IsValid())
@@ -2751,6 +2942,19 @@ VariableSP SymbolFileNativePDB::CreateLocalVariable(PdbCompilandSymId scope_id,
       is_param ? eValueTypeVariableArgument : eValueTypeVariableLocal;
   bool external = false;
   bool artificial = false;
+  if (!is_constant) {
+    CVSymbol sym = cii->m_debug_stream.readSymbolAtOffset(var_id.offset);
+    if (sym.kind() == S_LOCAL) {
+      LocalSym local(SymbolRecordKind::LocalSym);
+      if (llvm::Error err =
+              SymbolDeserializer::deserializeAs<LocalSym>(sym, local))
+        LLDB_LOG_ERROR(GetLog(LLDBLog::Symbols), std::move(err),
+                       "Failed to deserialize LocalSym record: {0}");
+      else
+        artificial = (local.Flags & LocalSymFlags::IsCompilerGenerated) !=
+                     LocalSymFlags::None;
+    }
+  }
   bool static_member = false;
   Variable::RangeList scope_ranges;
   VariableSP var_sp = std::make_shared<Variable>(
@@ -3239,6 +3443,10 @@ void SymbolFileNativePDB::BuildParentMap() {
     CVTagRecord tag = CVTagRecord::create(type);
 
     RecordIndices &indices = record_indices[tag.asTag().getUniqueName()];
+    if (tag.asTag().hasUniqueName() &&
+        Mangled::IsMangledName(tag.asTag().getUniqueName()))
+      m_type_mangled_names.Append(ConstString(tag.asTag().getUniqueName()),
+                                  ti->getIndex());
     if (tag.asTag().isForwardRef()) {
       indices.forward = *ti;
     } else {
@@ -3309,6 +3517,7 @@ void SymbolFileNativePDB::BuildParentMap() {
   // After calling Append(), the type-name map needs to be sorted again to be
   // able to look up a type by its name.
   m_type_base_names.Sort(std::less<uint32_t>());
+  m_type_mangled_names.Sort(std::less<uint32_t>());
 
   for (const uint32_t gid : m_index->globals().getGlobalsTable()) {
     CVSymbol sym = m_index->symrecords().readRecord(gid);

@@ -106,6 +106,9 @@ public:
   std::vector<CompilerContext>
   GetCompilerContextForUID(lldb::user_id_t uid) override;
 
+  bool GetCompileOption(const char *option, std::string &value,
+                        CompileUnit *cu = nullptr) override;
+
   size_t ParseBlocksRecursive(Function &func) override;
 
   void FindGlobalVariables(ConstString name,
@@ -187,6 +190,10 @@ public:
 
   std::optional<llvm::codeview::TypeIndex>
   GetParentType(llvm::codeview::TypeIndex ti);
+
+protected:
+  void GetCompileOptions(
+      std::unordered_map<lldb::CompUnitSP, lldb_private::Args> &args) override;
 
 private:
   struct LineTableEntryComparator {
@@ -373,6 +380,8 @@ private:
   std::once_flag m_cached_udt_declarations;
 
   lldb_private::UniqueCStringMap<uint32_t> m_type_base_names;
+  /// Unique name that is a mangled name -> type index of its records.
+  lldb_private::UniqueCStringMap<uint32_t> m_type_mangled_names;
   /// typedef basename -> Global ID(s) of its S_UDT
   lldb_private::UniqueCStringMap<uint32_t> m_typedef_base_names;
   /// Qualified name of a scope of a typedef -> Global ID of a typedef in it.
