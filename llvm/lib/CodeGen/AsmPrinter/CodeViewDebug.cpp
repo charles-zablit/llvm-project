@@ -3699,6 +3699,22 @@ void CodeViewDebug::emitDebugInfoForUDTs(
   }
 }
 
+// BEGIN SWIFT
+/// Whether \p Ty, through const, volatile and typedefs, is a complete type of
+/// size zero, such as an empty Swift struct.
+static bool isEmptySwiftType(const DIType *Ty) {
+  while (const auto *DT = dyn_cast_or_null<DIDerivedType>(Ty)) {
+    if (DT->getTag() != dwarf::DW_TAG_const_type &&
+        DT->getTag() != dwarf::DW_TAG_volatile_type &&
+        DT->getTag() != dwarf::DW_TAG_typedef)
+      return false;
+    Ty = DT->getBaseType();
+  }
+  const auto *CT = dyn_cast_or_null<DICompositeType>(Ty);
+  return CT && !CT->isForwardDecl() && CT->getSizeInBits() == 0;
+}
+// END SWIFT
+
 void CodeViewDebug::collectGlobalOrStaticLocalVariableInfo(
     const DIGlobalVariableExpression *GVE) {
   const DIGlobalVariable *DIGV = GVE->getVariable();
@@ -3721,6 +3737,14 @@ void CodeViewDebug::collectGlobalOrStaticLocalVariableInfo(
   // Emit constant global variables in a global symbol section.
   if (!GlobalMap.count(GVE) && DIE->isConstant())
     GlobalVariables.emplace_back(CVGlobalVariable{DIGV, DIE});
+  // BEGIN SWIFT
+  // A Swift global of an empty type has no storage. Describe it as a constant
+  // so that debuggers still find it.
+  else if (!GlobalMap.count(GVE) && DIE->getNumElements() == 0 &&
+           CurrentSourceLanguage == SourceLanguage::Swift &&
+           isEmptySwiftType(DIGV->getType()))
+    GlobalVariables.emplace_back(CVGlobalVariable{DIGV, DIE});
+  // END SWIFT
 
   const auto *GV = GlobalMap.lookup(GVE);
   if (!GV || GV->isDeclarationForLinker())
@@ -3938,6 +3962,16 @@ void CodeViewDebug::emitDebugInfoForGlobal(const CVGlobalVariable &CVGV) {
     // END SWIFT
   } else {
     const DIExpression *DIE = cast<const DIExpression *>(CVGV.GVInfo);
+    // BEGIN SWIFT
+    if (DIE->getNumElements() == 0) {
+      APSInt Zero(APInt(/*BitWidth=*/64, 0), /*isUnsigned=*/true);
+      emitConstantSymbolRecord(DIGV->getType(), Zero, QualifiedName);
+      // The linkers move S_CONSTANT to the globals stream, and it has no
+      // address that says which compile unit it belongs to: name it here.
+      emitEnvBlock({{"constant", QualifiedName}});
+      return;
+    }
+    // END SWIFT
     assert(DIE->isConstant() &&
            "Global constant variables must contain a constant expression.");
 
