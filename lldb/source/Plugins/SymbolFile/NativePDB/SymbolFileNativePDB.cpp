@@ -3295,6 +3295,14 @@ TypeSP SymbolFileNativePDB::CreateTypedef(PdbGlobalSymId id) {
     base_name = udt.Name;
   Mangled::ManglingScheme scheme = Mangled::GetManglingScheme(base_name);
   if (target_type && scheme != Mangled::eManglingSchemeNone) {
+    // The S_UDT of a type alias of another has the type that both desugar to;
+    // compilers name the other alias in an S_ENVBLOCK.
+    for (llvm::StringRef alias :
+         GetTopLevelEnvValues(("type-alias." + base_name).str()))
+      if (TypeSP alias_type = FindTypeAlias(alias)) {
+        target_type = alias_type;
+        break;
+      }
     auto lang_ts_or_err =
         GetTypeSystemForLanguage(Mangled::GetLanguageForManglingScheme(scheme));
     if (!lang_ts_or_err) {
