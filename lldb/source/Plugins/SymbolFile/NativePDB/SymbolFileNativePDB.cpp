@@ -561,11 +561,13 @@ Block *SymbolFileNativePDB::CreateBlock(PdbCompilandSymId block_id) {
     child_block->FinalizeRanges();
 
     // Get the inlined function callsite info.
-    Declaration &decl = inline_site->inline_function_info->GetDeclaration();
-    Declaration &callsite = inline_site->inline_function_info->GetCallSite();
+    InlineFunctionInfo &info = *inline_site->inline_function_info;
+    Declaration &decl = info.GetDeclaration();
+    Declaration &callsite = info.GetCallSite();
+    // Keep the mangled name, which frames display like DWARF's inlinees.
     child_block->SetInlinedFunctionInfo(
-        inline_site->inline_function_info->GetName().GetCString(), nullptr,
-        &decl, &callsite);
+        info.FunctionInfo::GetName().GetCString(),
+        info.GetMangled().GetMangledName().GetCString(), &decl, &callsite);
     m_blocks.insert({opaque_block_uid, child_block});
     break;
   }
