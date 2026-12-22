@@ -47,7 +47,6 @@ class TestSwiftBackwardInteropSteppingStruct(TestBase):
 
     @requireNotEmbeddedSwift
     @swiftClangImporterTest
-    @expectedFailureAll(debug_info=["pdb"])
     def test_init_step_in_struct(self):
         thread = self.setup("Break here for constructor - struct")
         self.check_step_in(thread, "testConstructor", "SwiftStruct.init")
