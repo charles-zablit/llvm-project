@@ -102,6 +102,12 @@ public:
   std::vector<CompilerContext>
   GetCompilerContextForUID(PdbCompilandSymId id) override;
 
+  /// The Clang modules of a type that Swift imports from Clang, which CodeView
+  /// gives the Swift record of the type as its scopes (`CModule::Point`), as
+  /// DWARF gives it DW_TAG_module parents.
+  std::vector<CompilerContext>
+  GetCompilerContextForType(PdbTypeSymId id) override;
+
   /// To avoid issues with uniquing, bound generics are emitted as follows in DWARF:
   /// - A sized outer structure with no name or identifier
   /// - A sizeless inner structure with the mangled name as the name and no identifier.

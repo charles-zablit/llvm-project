@@ -2114,6 +2114,17 @@ std::vector<CompilerContext>
 SymbolFileNativePDB::GetCompilerContextForUID(lldb::user_id_t uid) {
   std::lock_guard<std::recursive_mutex> guard(GetModuleMutex());
   PdbSymUid sym_uid(uid);
+  if (sym_uid.kind() == PdbSymUidKind::Type) {
+    auto it = m_types.find(uid);
+    if (it == m_types.end() || !it->second)
+      return {};
+    auto ts = it->second->GetForwardCompilerType().GetTypeSystem();
+    PdbAstBuilder *ast_builder =
+        ts ? PdbAstBuilder::GetBuilder(*ts.GetSharedPointer()) : nullptr;
+    if (!ast_builder)
+      return {};
+    return ast_builder->GetCompilerContextForType(sym_uid.asTypeSym());
+  }
   if (sym_uid.kind() != PdbSymUidKind::CompilandSym)
     return {};
   PdbCompilandSymId id = sym_uid.asCompilandSym();

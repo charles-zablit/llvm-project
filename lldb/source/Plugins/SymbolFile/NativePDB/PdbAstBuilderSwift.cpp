@@ -296,6 +296,36 @@ lldb::TypeSP PdbAstBuilderSwift::CreateTypedef(PdbGlobalSymId id,
       Type::ResolveState::Full);
 }
 
+std::vector<CompilerContext>
+PdbAstBuilderSwift::GetCompilerContextForType(PdbTypeSymId id) {
+  SymbolFileNativePDB *pdb = GetSymbolFile();
+  if (!pdb || id.index.isSimple())
+    return {};
+  CVType cvt = pdb->GetIndex().tpi().getType(id.index);
+  if (!llvm::is_contained({LF_STRUCTURE, LF_CLASS}, cvt.kind()))
+    return {};
+  ClassRecord cr;
+  if (llvm::Error err = TypeDeserializer::deserializeAs<ClassRecord>(cvt, cr)) {
+    llvm::consumeError(std::move(err));
+    return {};
+  }
+  // `So` is the substitution for the __C module of the types Swift imports
+  // from Clang.
+  llvm::StringRef unique = cr.hasUniqueName() ? cr.UniqueName : "";
+  if (!unique.starts_with("$sSo") && !unique.starts_with("$eSo"))
+    return {};
+  llvm::SmallVector<llvm::StringRef, 4> scopes;
+  cr.Name.split(scopes, "::");
+  if (scopes.size() < 2)
+    return {};
+  std::vector<CompilerContext> context;
+  for (llvm::StringRef scope : llvm::ArrayRef(scopes).drop_back())
+    context.emplace_back(CompilerContextKind::Module, ConstString(scope));
+  context.emplace_back(CompilerContextKind::AnyType,
+                       ConstString(scopes.back()));
+  return context;
+}
+
 Type::Payload PdbAstBuilderSwift::GetTypePayload(CompilerType ct) {
   SymbolFileNativePDB *pdb = GetSymbolFile();
   ConstString mangled = ct.GetMangledTypeName();

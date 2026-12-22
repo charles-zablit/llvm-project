@@ -2098,6 +2098,15 @@ swift::Demangle::NodePointer TypeSystemSwiftTypeRef::GetSwiftified(
         toplevel_module = Context.name.GetStringRef();
         break;
       }
+    // CodeView has no module scopes for Clang types; it names the module only
+    // in the scope of the Swift type that refers to the Clang type.
+    if (toplevel_module.empty())
+      if (TypeSP swift_type = LookupSwiftType(ConstString(mangling.result())))
+        for (auto &Context : swift_type->GetDeclContext())
+          if (Context.kind == CompilerContextKind::Module) {
+            toplevel_module = Context.name.GetStringRef();
+            break;
+          }
     if (toplevel_module.empty())
       return node;
   } else {

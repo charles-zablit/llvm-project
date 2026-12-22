@@ -114,6 +114,13 @@ public:
     return {};
   }
 
+  /// Returns the declaration context of the type `id`, or nothing if the
+  /// language does not describe its types with one.
+  virtual std::vector<CompilerContext>
+  GetCompilerContextForType(PdbTypeSymId id) {
+    return {};
+  }
+
   virtual void Dump(Stream &stream, llvm::StringRef filter,
                     bool show_color) = 0;
 };
