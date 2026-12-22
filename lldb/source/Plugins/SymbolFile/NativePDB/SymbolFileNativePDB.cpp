@@ -1401,7 +1401,11 @@ SymbolFileNativePDB::CreateConstantSymbol(PdbGlobalSymId var_id,
   DWARFExpressionList location(module, std::move(*location_or_err), nullptr);
 
   std::string var_name = constant.Name.str();
-  auto ts_or_err = GetTypeSystemForLanguage(lldb::eLanguageTypeC_plus_plus);
+  // Name the constant as the language of its type names globals.
+  lldb::LanguageType language = lldb::eLanguageTypeC_plus_plus;
+  if (TypeSP type = GetOrCreateType(constant.Type))
+    language = type->GetForwardCompilerType().GetMinimumLanguage();
+  auto ts_or_err = GetTypeSystemForLanguage(language);
   if (auto err = ts_or_err.takeError()) {
     LLDB_LOG_ERROR(GetLog(LLDBLog::Symbols), std::move(err),
                    "Failed to get type system for {1}: {0}", constant.Name);
@@ -3008,6 +3012,25 @@ SymbolFileNativePDB::ParseVariablesForCompileUnit(CompileUnit &comp_unit,
       break;
     }
   }
+
+  // An S_CONSTANT has no address to find its compile unit by, so compilers
+  // name the ones of a compile unit that are variables without storage, such
+  // as a Swift global of an empty type, in its S_ENVBLOCK records.
+  PdbSymUid cu_uid(comp_unit.GetID());
+  if (cu_uid.kind() == PdbSymUidKind::Compiland)
+    if (CompilandIndexItem *cci =
+            m_index->compilands().GetCompiland(cu_uid.asCompiland().modi))
+      ForEachTopLevelEnvField(*cci, [&](llvm::StringRef key,
+                                        llvm::StringRef value) {
+        if (key != "constant")
+          return;
+        for (const auto &[offset, sym] :
+             m_index->globals().findRecordsByName(value, m_index->symrecords()))
+          if (sym.kind() == S_CONSTANT)
+            if (VariableSP var =
+                    GetOrCreateGlobalVariable(PdbGlobalSymId{offset, false}))
+              variables.AddVariable(var);
+      });
   return variables.GetSize();
 }
 
