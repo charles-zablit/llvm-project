@@ -33,6 +33,7 @@ namespace llvm {
 class AttrBuilder;
 class Constant;
 class ConstantInt;
+class DIType;
 class Function;
 class FunctionType;
 class Type;
@@ -239,6 +240,14 @@ llvm::Function *getObjCDirectMethodCallee(CodeGenModule &CGM,
 /// method \p MD, for a client that defines \p MD's body itself rather than
 /// through a C++ definition.
 void emitVirtualMethodTables(CodeGenModule &CGM, const CXXMethodDecl *MD);
+
+/// Returns the debug info type of \p T and retains it in the compile unit of
+/// \p CGM, so that its definition is emitted even if no code of this
+/// translation unit uses it, or returns nullptr if \p CGM emits no debug info
+/// for types. This lets a client whose own debug info names \p T (e.g., Swift
+/// describing an imported C++ type) emit its definition.
+llvm::DIType *getOrCreateStandaloneDebugType(CodeGenModule &CGM, QualType T,
+                                             SourceLocation Loc);
 
 }  // end namespace CodeGen
 }  // end namespace clang

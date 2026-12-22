@@ -233,3 +233,12 @@ void CodeGen::emitVirtualMethodTables(CodeGenModule &CGM,
   // A method's adjusting thunks are emitted with its definition.
   CGM.getVTables().EmitThunks(GlobalDecl(MD));
 }
+
+llvm::DIType *CodeGen::getOrCreateStandaloneDebugType(CodeGenModule &CGM,
+                                                      QualType T,
+                                                      SourceLocation Loc) {
+  CGDebugInfo *DI = CGM.getModuleDebugInfo();
+  if (!DI || !CGM.getCodeGenOpts().hasReducedDebugInfo() || T.isNull())
+    return nullptr;
+  return DI->getOrCreateStandaloneType(T, Loc);
+}
