@@ -37,9 +37,6 @@ class TestSwiftDWARFImporterC(lldbtest.TestBase):
     @skipIf(archs=['ppc64le'], bugnumber='SR-10214')
     @swiftClangImporterTest
     @skipEmbeddedSwiftOnWindows
-    # With PDB debug info, the C enum CMYK has no definition in the PDB
-    # ("<missing debug info for Clang type \"CMYK\">").
-    @expectedFailureAll(debug_info=["pdb"])
     def test_dwarf_importer(self):
         self.build()
         target, process, thread, bkpt = lldbutil.run_to_source_breakpoint(
@@ -76,9 +73,6 @@ class TestSwiftDWARFImporterC(lldbtest.TestBase):
     @skipIf(archs=['ppc64le'], bugnumber='SR-10214')
     @skipEmbeddedSwiftOnWindows
     @swiftClangImporterTest
-    # With PDB debug info, the C enum CMYK has no definition in the PDB
-    # ("<missing debug info for Clang type \"CMYK\">").
-    @expectedFailureAll(debug_info=["pdb"])
     def test_dwarf_importer_exprs(self):
         self.build()
         target, process, thread, bkpt = lldbutil.run_to_source_breakpoint(
