@@ -282,6 +282,8 @@ private:
                                        PdbCompilandSymId var_id, bool is_param,
                                        bool is_constant = false);
   lldb::TypeSP CreateTypedef(PdbGlobalSymId id);
+  /// Returns the AST builder that describes the declaration of \p uid.
+  PdbAstBuilder *GetAstBuilderForUid(PdbSymUid uid);
   /// Returns the typedef whose S_UDT is named \p name.
   lldb::TypeSP FindTypeAlias(llvm::StringRef name);
   /// Returns the name of the type alias of the global \p name of \p cci.

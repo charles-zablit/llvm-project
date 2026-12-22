@@ -3469,14 +3469,33 @@ size_t SymbolFileNativePDB::ParseVariablesForContext(const SymbolContext &sc) {
   return 0;
 }
 
-CompilerDecl SymbolFileNativePDB::GetDeclForUID(lldb::user_id_t uid) {
+PdbAstBuilder *SymbolFileNativePDB::GetAstBuilderForUid(PdbSymUid uid) {
+  // The symbols of a compile unit belong to its language, as SymbolFileDWARF
+  // asks the parser of the compile unit of a DIE. Other UIDs, and compile
+  // units of a language without an AST builder, keep the C++ builder.
+  if (uid.kind() == PdbSymUidKind::CompilandSym)
+    if (CompilandIndexItem *cci =
+            m_index->compilands().GetCompiland(uid.asCompilandSym().modi);
+        cci && cci->m_compile_opts) {
+      auto ts_or_err = GetTypeSystemForLanguage(
+          TranslateLanguage(cci->m_compile_opts->getLanguage()));
+      if (!ts_or_err)
+        llvm::consumeError(ts_or_err.takeError());
+      else if (auto ts = *ts_or_err)
+        if (PdbAstBuilder *ast_builder = PdbAstBuilder::GetBuilder(*ts))
+          return ast_builder;
+    }
   auto ts_or_err = GetTypeSystemForLanguage(lldb::eLanguageTypeC_plus_plus);
-  if (auto err = ts_or_err.takeError())
-    return CompilerDecl();
+  if (auto err = ts_or_err.takeError()) {
+    llvm::consumeError(std::move(err));
+    return nullptr;
+  }
   auto ts = *ts_or_err;
-  if (!ts)
-    return {};
-  PdbAstBuilder *ast_builder = PdbAstBuilder::GetBuilder(*ts);
+  return ts ? PdbAstBuilder::GetBuilder(*ts) : nullptr;
+}
+
+CompilerDecl SymbolFileNativePDB::GetDeclForUID(lldb::user_id_t uid) {
+  PdbAstBuilder *ast_builder = GetAstBuilderForUid(PdbSymUid(uid));
   if (!ast_builder)
     return {};
   return ast_builder->GetOrCreateDeclForUid(uid);
@@ -3484,13 +3503,7 @@ CompilerDecl SymbolFileNativePDB::GetDeclForUID(lldb::user_id_t uid) {
 
 CompilerDeclContext
 SymbolFileNativePDB::GetDeclContextForUID(lldb::user_id_t uid) {
-  auto ts_or_err = GetTypeSystemForLanguage(lldb::eLanguageTypeC_plus_plus);
-  if (auto err = ts_or_err.takeError())
-    return {};
-  auto ts = *ts_or_err;
-  if (!ts)
-    return {};
-  PdbAstBuilder *ast_builder = PdbAstBuilder::GetBuilder(*ts);
+  PdbAstBuilder *ast_builder = GetAstBuilderForUid(PdbSymUid(uid));
   if (!ast_builder)
     return {};
   return ast_builder->GetOrCreateDeclContextForUid(PdbSymUid(uid));
@@ -3498,13 +3511,7 @@ SymbolFileNativePDB::GetDeclContextForUID(lldb::user_id_t uid) {
 
 CompilerDeclContext
 SymbolFileNativePDB::GetDeclContextContainingUID(lldb::user_id_t uid) {
-  auto ts_or_err = GetTypeSystemForLanguage(lldb::eLanguageTypeC_plus_plus);
-  if (auto err = ts_or_err.takeError())
-    return CompilerDeclContext();
-  auto ts = *ts_or_err;
-  if (!ts)
-    return {};
-  PdbAstBuilder *ast_builder = PdbAstBuilder::GetBuilder(*ts);
+  PdbAstBuilder *ast_builder = GetAstBuilderForUid(PdbSymUid(uid));
   if (!ast_builder)
     return {};
   return ast_builder->GetParentDeclContext(PdbSymUid(uid));
