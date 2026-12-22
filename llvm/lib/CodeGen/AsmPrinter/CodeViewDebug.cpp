@@ -1372,6 +1372,12 @@ void CodeViewDebug::emitDebugInfoForFunction(const Function *GV,
       }
       emitEnvBlock({{"thrown-type", Thrown.empty() ? "?" : Thrown}});
     }
+
+    // DWARF gives a function with __attribute__((transparent_stepping)), such
+    // as the C++ thunks of Swift functions, a DW_AT_trampoline, and debuggers
+    // step through it. S_GPROC32 has no flag for that.
+    if (SP && SP->getIsTransparentStepping())
+      emitEnvBlock({{"trampoline", "?"}});
     // END SWIFT
 
     emitInlinees(FI.Inlinees);
