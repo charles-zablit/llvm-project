@@ -43,6 +43,9 @@ class TestSwiftMetadataCache(TestBase):
         
     @requireNotEmbeddedSwift
     @swiftTest
+    # With PDB debug info, the third build fails with "LNK1104: cannot open
+    # file 'a.out'": link.exe, which links the PDB variant, can't overwrite the
+    # a.out that lldb still has open from the earlier runs.
     @expectedFailureAll(debug_info=["pdb"])
     def test_swift_metadata_cache(self):
         """Test the swift metadata cache."""
