@@ -800,6 +800,10 @@ lldb::FunctionSP SymbolFileNativePDB::CreateFunction(PdbCompilandSymId func_id,
   if (!mangled_opt)
     mangled_opt = FindMangledSymbol(
         SegmentOffset(proc.Segment, proc.CodeOffset), proc.FunctionType);
+  // A function without a display name, like a Swift closure, is named by its
+  // linkage name, and if it has internal linkage, there is no public symbol.
+  if (!mangled_opt && Mangled::IsMangledName(proc.Name))
+    mangled_opt = proc.Name;
   Mangled mangled(mangled_opt.value_or(proc.Name));
 
   PdbAstBuilder *ast_builder = nullptr;
