@@ -296,6 +296,27 @@ lldb::TypeSP PdbAstBuilderSwift::CreateTypedef(PdbGlobalSymId id,
       Type::ResolveState::Full);
 }
 
+Type::Payload PdbAstBuilderSwift::GetTypePayload(CompilerType ct) {
+  SymbolFileNativePDB *pdb = GetSymbolFile();
+  ConstString mangled = ct.GetMangledTypeName();
+  if (!pdb || !mangled)
+    return 0;
+  TypePayloadSwift payload;
+  for (llvm::StringRef annotation : pdb->GetTopLevelEnvValues(
+           ("annotation." + mangled.GetStringRef()).str())) {
+    if (annotation == "swift.MarkerProtocol")
+      payload.SetOption(TypePayloadSwift::Options::IsMarkerProtocol);
+    else if (annotation == "swift.ObjCProtocol" ||
+             annotation == "swift.ClassConstrainedProtocol")
+      payload.SetOption(TypePayloadSwift::Options::IsClassConstrainedProtocol);
+    else if (annotation == "swift.ForeignReferenceType")
+      payload.SetOption(TypePayloadSwift::Options::IsForeignReferenceType);
+    else if (annotation == "swift.CFType")
+      payload.SetOption(TypePayloadSwift::Options::IsCFType);
+  }
+  return payload;
+}
+
 void PdbAstBuilderSwift::Dump(Stream &stream, llvm::StringRef filter,
                               bool show_color) {
   m_swift_ts.Dump(stream.AsRawOstream(), filter, show_color);

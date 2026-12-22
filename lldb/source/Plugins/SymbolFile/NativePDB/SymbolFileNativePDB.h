@@ -192,6 +192,11 @@ public:
   std::optional<llvm::codeview::TypeIndex>
   GetParentType(llvm::codeview::TypeIndex ti);
 
+  /// Returns the values of \p key in the S_ENVBLOCK records at the top level
+  /// of the compile units, where compilers describe what no CodeView record
+  /// can, such as the annotations of a type ("annotation.<unique name>").
+  llvm::ArrayRef<std::string> GetTopLevelEnvValues(llvm::StringRef key);
+
 protected:
   void GetCompileOptions(
       std::unordered_map<lldb::CompUnitSP, lldb_private::Args> &args) override;
@@ -392,6 +397,8 @@ private:
   lldb_private::UniqueCStringMap<uint32_t> m_type_mangled_names;
   /// Compiland -> global -> name of the type alias of the global.
   std::map<uint16_t, llvm::StringMap<std::string>> m_global_type_aliases;
+  /// Key -> values of the top-level S_ENVBLOCK records of all compile units.
+  std::optional<llvm::StringMap<std::vector<std::string>>> m_top_level_env;
   /// typedef basename -> Global ID(s) of its S_UDT
   lldb_private::UniqueCStringMap<uint32_t> m_typedef_base_names;
   /// Qualified name of a scope of a typedef -> Global ID of a typedef in it.

@@ -89,6 +89,10 @@ public:
   lldb::TypeSP CreateTypedef(PdbGlobalSymId id, llvm::StringRef name,
                              lldb::TypeSP target_type) override;
 
+  /// The TypePayloadSwift of `ct`, from the annotations that IRGen gives the
+  /// type, as DWARFASTParserSwift reads them.
+  Type::Payload GetTypePayload(CompilerType ct) override;
+
   void Dump(Stream &stream, llvm::StringRef filter, bool show_color) override;
 
   bool

@@ -668,6 +668,36 @@ GetLocalEnvFields(const CompilandIndexItem &cci, uint32_t local_offset) {
   return fields;
 }
 
+/// Calls \p callback with the key and value of every field of the S_ENVBLOCK
+/// records at the top level of \p cci, outside of any procedure.
+static void ForEachTopLevelEnvField(
+    const CompilandIndexItem &cci,
+    llvm::function_ref<void(llvm::StringRef, llvm::StringRef)> callback) {
+  unsigned depth = 0;
+  for (const CVSymbol &sym : cci.m_debug_stream.getSymbolArray()) {
+    if (symbolOpensScope(sym.kind())) {
+      ++depth;
+      continue;
+    }
+    if (symbolEndsScope(sym.kind())) {
+      if (depth)
+        --depth;
+      continue;
+    }
+    if (depth || sym.kind() != S_ENVBLOCK)
+      continue;
+    EnvBlockSym env(SymbolRecordKind::EnvBlockSym);
+    if (llvm::Error err =
+            SymbolDeserializer::deserializeAs<EnvBlockSym>(sym, env)) {
+      LLDB_LOG_ERROR(GetLog(LLDBLog::Symbols), std::move(err),
+                     "Failed to deserialize EnvBlockSym record: {0}");
+      continue;
+    }
+    for (size_t i = 0; i + 1 < env.Fields.size(); i += 2)
+      callback(env.Fields[i], env.Fields[i + 1]);
+  }
+}
+
 /// Whether \p ti is a const LF_MODIFIER. Swift emits a let binding with a
 /// const type, like a DW_TAG_const_type in DWARF.
 static bool IsConstType(TypeIndex ti, TpiStream &tpi) {
@@ -1201,6 +1231,8 @@ TypeSP SymbolFileNativePDB::CreateAndCacheType(PdbTypeSymId type_id) {
   TypeSP result = CreateType(best_decl_id, ct);
   if (!result)
     return nullptr;
+  if (Type::Payload payload = ast_builder->GetTypePayload(ct))
+    result->SetPayload(payload);
 
   uint64_t best_uid = toOpaqueUid(best_decl_id);
   m_types[best_uid] = result;
@@ -3207,36 +3239,34 @@ SymbolFileNativePDB::FindGlobalTypeAlias(const CompilandIndexItem &cci,
   // the compile unit, as the linker moves the S_GDATA32 to the globals stream.
   auto [it, inserted] = m_global_type_aliases.try_emplace(cci.m_id.modi);
   llvm::StringMap<std::string> &aliases = it->second;
-  if (inserted) {
-    unsigned depth = 0;
-    for (const CVSymbol &sym : cci.m_debug_stream.getSymbolArray()) {
-      if (symbolOpensScope(sym.kind())) {
-        ++depth;
-        continue;
-      }
-      if (symbolEndsScope(sym.kind())) {
-        if (depth)
-          --depth;
-        continue;
-      }
-      if (depth || sym.kind() != S_ENVBLOCK)
-        continue;
-      EnvBlockSym env(SymbolRecordKind::EnvBlockSym);
-      if (llvm::Error err =
-              SymbolDeserializer::deserializeAs<EnvBlockSym>(sym, env)) {
-        LLDB_LOG_ERROR(GetLog(LLDBLog::Symbols), std::move(err),
-                       "Failed to deserialize EnvBlockSym record: {0}");
-        continue;
-      }
-      for (size_t i = 0; i + 1 < env.Fields.size(); i += 2) {
-        llvm::StringRef key = env.Fields[i];
-        if (key.consume_front("type-alias."))
-          aliases[key] = env.Fields[i + 1].str();
-      }
-    }
-  }
+  if (inserted)
+    ForEachTopLevelEnvField(cci,
+                            [&](llvm::StringRef key, llvm::StringRef value) {
+                              if (key.consume_front("type-alias."))
+                                aliases[key] = value.str();
+                            });
   auto found = aliases.find(name);
   if (found == aliases.end())
+    return {};
+  return found->second;
+}
+
+llvm::ArrayRef<std::string>
+SymbolFileNativePDB::GetTopLevelEnvValues(llvm::StringRef key) {
+  std::lock_guard<std::recursive_mutex> guard(GetModuleMutex());
+  // A PDB doesn't say which compile unit a type comes from, so index them all
+  // the first time, as SymbolFileDWARF indexes the whole debug info.
+  if (!m_top_level_env) {
+    m_top_level_env.emplace();
+    for (uint32_t modi = 0; modi < m_index->dbi().modules().getModuleCount();
+         ++modi)
+      ForEachTopLevelEnvField(m_index->compilands().GetOrCreateCompiland(modi),
+                              [&](llvm::StringRef name, llvm::StringRef value) {
+                                (*m_top_level_env)[name].push_back(value.str());
+                              });
+  }
+  auto found = m_top_level_env->find(key);
+  if (found == m_top_level_env->end())
     return {};
   return found->second;
 }

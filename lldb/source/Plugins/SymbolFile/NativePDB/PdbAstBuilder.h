@@ -98,6 +98,10 @@ public:
     return nullptr;
   }
 
+  /// Returns the language-specific payload of the type `ct`, which
+  /// SymbolFileNativePDB attaches to the lldb_private::Type of `ct`.
+  virtual Type::Payload GetTypePayload(CompilerType ct) { return 0; }
+
   /// Append the modules imported by the compile unit `cu_id`.
   virtual bool
   ParseImportedModules(PdbCompilandId cu_id,
