@@ -718,6 +718,17 @@ void CodeViewDebug::endModule() {
 
   emitNamespaces();
 
+  // BEGIN SWIFT
+  // CodeView has no record for the annotations of a type, such as the
+  // swift.MarkerProtocol flag of a protocol, so describe them as key/value
+  // pairs. Every type is lowered by now.
+  if (!SwiftTypeAnnotations.empty()) {
+    MCSymbol *SymbolsEnd = beginCVSubsection(DebugSubsectionKind::Symbols);
+    emitEnvBlock(SwiftTypeAnnotations);
+    endCVSubsection(SymbolsEnd);
+  }
+  // END SWIFT
+
   // This subsection holds a file index to offset in string table table.
   OS.AddComment("File index to string table offset subsection");
   OS.emitCVFileChecksumsDirective();
@@ -2721,6 +2732,9 @@ void CodeViewDebug::clear() {
   ScopeGlobals.clear();
   CVGlobalVariableOffsets.clear();
   Namespaces.clear();
+  // BEGIN SWIFT
+  SwiftTypeAnnotations.clear();
+  // END SWIFT
 }
 
 void CodeViewDebug::collectMemberInfo(ClassInfo &Info,
@@ -2811,6 +2825,26 @@ static bool shouldAlwaysEmitCompleteClassType(const DICompositeType *Ty) {
       !Ty->isForwardDecl();
 }
 
+// BEGIN SWIFT
+void CodeViewDebug::collectSwiftTypeAnnotations(const DICompositeType *Ty) {
+  if (CurrentSourceLanguage != SourceLanguage::Swift ||
+      Ty->getIdentifier().empty() || !Ty->getAnnotations())
+    return;
+  // DWARF describes each annotation as a DW_TAG_LLVM_annotation. Swift only
+  // annotates types with flags, such as swift.MarkerProtocol, set to true.
+  for (const Metadata *Annotation : Ty->getAnnotations()->operands()) {
+    const auto *MD = dyn_cast<MDNode>(Annotation);
+    if (!MD || MD->getNumOperands() != 2)
+      continue;
+    const auto *Name = dyn_cast<MDString>(MD->getOperand(0));
+    const auto *Value = dyn_cast<ConstantAsMetadata>(MD->getOperand(1));
+    if (Name && Value && Value->getValue()->isOneValue())
+      SwiftTypeAnnotations.emplace_back(
+          ("annotation." + Ty->getIdentifier()).str(), Name->getString());
+  }
+}
+// END SWIFT
+
 TypeIndex CodeViewDebug::lowerTypeClass(const DICompositeType *Ty) {
   // Emit the complete type for unnamed structs.  C++ classes with methods
   // which have a circular reference back to the class type are expected to
@@ -2825,6 +2859,10 @@ TypeIndex CodeViewDebug::lowerTypeClass(const DICompositeType *Ty) {
       report_fatal_error("cannot debug circular reference to unnamed type");
     return getCompleteTypeIndex(Ty);
   }
+
+  // BEGIN SWIFT
+  collectSwiftTypeAnnotations(Ty);
+  // END SWIFT
 
   // First, construct the forward decl.  Don't look into Ty to compute the
   // forward decl options, since it might not be available in all TUs.

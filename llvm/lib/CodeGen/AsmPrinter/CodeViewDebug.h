@@ -338,6 +338,14 @@ private:
   std::vector<std::pair<std::string, const DIType *>> LocalUDTs;
   std::vector<std::pair<std::string, const DIType *>> GlobalUDTs;
 
+  // BEGIN SWIFT
+  /// The flag annotations of the Swift types lowered so far, keyed by
+  /// "annotation." and the unique name of their type.
+  std::vector<std::pair<std::string, StringRef>> SwiftTypeAnnotations;
+
+  void collectSwiftTypeAnnotations(const DICompositeType *Ty);
+  // END SWIFT
+
   using FileToFilepathMapTy = std::map<const DIFile *, std::string>;
   FileToFilepathMapTy FileToFilepathMap;
 
