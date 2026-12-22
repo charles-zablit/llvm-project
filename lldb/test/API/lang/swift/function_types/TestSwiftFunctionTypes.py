@@ -25,7 +25,6 @@ class TestCase(lldbtest.TestBase):
     @swiftTest
     # FIXME: Only DWARFASTParserSwift gives a function the type its linkage
     # name mangles.
-    @expectedFailureAll(debug_info=["pdb"])
     def test(self):
         """Test that Swift functions have the type their linkage name mangles"""
         self.build()
