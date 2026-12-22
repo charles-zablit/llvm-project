@@ -9,6 +9,7 @@
 #include "PdbIndex.h"
 #include "PdbUtil.h"
 
+#include "llvm/DebugInfo/CodeView/LazyRandomTypeCollection.h"
 #include "llvm/DebugInfo/CodeView/SymbolDeserializer.h"
 #include "llvm/DebugInfo/PDB/Native/DbiStream.h"
 #include "llvm/DebugInfo/PDB/Native/GlobalsStream.h"
@@ -194,4 +195,25 @@ CVSymbol PdbIndex::ReadSymbolRecord(PdbCompilandSymId cu_sym) const {
 
 CVSymbol PdbIndex::ReadSymbolRecord(PdbGlobalSymId global) const {
   return symrecords().readRecord(global.offset);
+}
+
+std::optional<TypeIndex> PdbIndex::FindTagRecord(llvm::StringRef name) {
+  if (!m_tag_records) {
+    m_tag_records.emplace();
+    LazyRandomTypeCollection &types = tpi().typeCollection();
+    for (auto ti = types.getFirst(); ti; ti = types.getNext(*ti)) {
+      CVType cvt = types.getType(*ti);
+      if (!IsTagRecord(cvt))
+        continue;
+      auto [it, inserted] =
+          m_tag_records->try_emplace(CVTagRecord::create(cvt).name(), *ti);
+      // Prefer the definition over a declaration.
+      if (!inserted && !IsForwardRefUdt(cvt))
+        it->second = *ti;
+    }
+  }
+  auto it = m_tag_records->find(name);
+  if (it == m_tag_records->end())
+    return std::nullopt;
+  return it->second;
 }

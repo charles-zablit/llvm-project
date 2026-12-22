@@ -11,6 +11,7 @@
 
 #include "lldb/lldb-types.h"
 #include "llvm/ADT/IntervalMap.h"
+#include "llvm/ADT/StringMap.h"
 #include "llvm/DebugInfo/PDB/Native/PDBFile.h"
 #include "llvm/DebugInfo/PDB/PDBTypes.h"
 
@@ -48,6 +49,9 @@ class PdbIndex {
 
   /// The underlying PDB file.
   llvm::pdb::PDBFile *m_file = nullptr;
+
+  /// name -> tag record, built on first use by FindTagRecord.
+  std::optional<llvm::StringMap<llvm::codeview::TypeIndex>> m_tag_records;
 
   /// The DBI stream.  This contains general high level information about the
   /// features present in the PDB file, compile units (such as the information
@@ -120,6 +124,11 @@ public:
 
   llvm::pdb::DbiStream &dbi() { return *m_dbi; }
   const llvm::pdb::DbiStream &dbi() const { return *m_dbi; }
+
+  /// Find a tag record by its name, the definition if there is one. Unlike
+  /// TpiStream::findRecordsByName, this also finds records that are only
+  /// declared.
+  std::optional<llvm::codeview::TypeIndex> FindTagRecord(llvm::StringRef name);
 
   llvm::pdb::TpiStream &tpi() { return *m_tpi; }
   const llvm::pdb::TpiStream &tpi() const { return *m_tpi; }
