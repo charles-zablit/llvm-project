@@ -50,10 +50,6 @@ class TestSwiftBackwardInteropFormatSwiftTypesInCxx(TestBase):
 
     @requireNotEmbeddedSwift
     @swiftClangImporterTest
-    # With PDB debug info, the template argument of the C++ wrapper of a
-    # generic Swift type is read as a Clang type ("a.GenericEnum<__C.a::SwiftClass>"),
-    # not as the Swift class its wrapper stands for.
-    @expectedFailureAll(debug_info=["pdb"])
     def test_generic_struct(self):
         self.setup('Break here for generic struct')
 
@@ -67,10 +63,6 @@ class TestSwiftBackwardInteropFormatSwiftTypesInCxx(TestBase):
 
     @requireNotEmbeddedSwift
     @swiftClangImporterTest
-    # With PDB debug info, the template argument of the C++ wrapper of a
-    # generic Swift type is read as a Clang type ("a.GenericEnum<__C.a::SwiftClass>"),
-    # not as the Swift class its wrapper stands for.
-    @expectedFailureAll(debug_info=["pdb"])
     def test_generic_enum(self):
         self.setup('Break here for generic enum')
 
