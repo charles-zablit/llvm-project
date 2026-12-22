@@ -51,7 +51,6 @@ class TestSwiftBackwardInteropFormatSwiftStdlibTypes(TestBase):
 
     @requireNotEmbeddedSwift
     @swiftClangImporterTest
-    @expectedFailureAll(debug_info=["pdb"])
     def test_string(self):
         self.setup('break here for string')
 

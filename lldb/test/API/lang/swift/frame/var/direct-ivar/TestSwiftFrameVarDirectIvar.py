@@ -8,7 +8,6 @@ class TestCase(TestBase):
     @requireNotEmbeddedSwift
     @swiftTest
     @skipIfLinux
-    @expectedFailureAll(debug_info=["pdb"])
     def test_objc_self(self):
         self.build()
         lldbutil.run_to_source_breakpoint(self, "check self", lldb.SBFileSpec("main.swift"))
