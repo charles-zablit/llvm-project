@@ -1057,6 +1057,10 @@ ExtractSwiftTypeNameFromCxxInteropType(CompilerType type) {
 
   // We operate directly on the qualified type because the TypeSystem
   // interface doesn't allow us to check for static constexpr members.
+  // A record that the symbol file completes lazily, like a template argument
+  // that NativePDB recovers from the name of a class, has no members until
+  // it is completed.
+  type.GetCompleteType();
   auto qual_type = TypeSystemClang::GetQualType(type.GetOpaqueQualType());
   auto *record_type =
       llvm::dyn_cast_or_null<clang::RecordType>(qual_type.getTypePtrOrNull());
