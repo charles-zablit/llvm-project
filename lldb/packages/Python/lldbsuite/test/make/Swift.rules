@@ -40,10 +40,7 @@ else
 endif
 
 ifeq "$(MAKE_PDB)" "YES"
-	# Need to disable incremental linking to keep Edit-and-Continue padding
-	# from breaking metadata sections.
-	# See https://github.com/swiftlang/swift/issues/88566 for details.
-	SWIFT_DEBUG_INFO_FLAG ?= -g -debug-info-format=codeview -Xlinker /INCREMENTAL:NO
+	SWIFT_DEBUG_INFO_FLAG ?= -g -debug-info-format=codeview
 else ifeq "$(OS)" "Windows_NT"
 	SWIFT_DEBUG_INFO_FLAG ?= -g -use-ld=lld -Xlinker -debug:dwarf
 else
@@ -58,7 +55,11 @@ endif
 SWIFTFLAGS ?= $(SWIFT_DEBUG_INFO_FLAG) -Onone -Xfrontend -serialize-debugging-options
 
 ifeq "$(MAKE_PDB)" "YES"
-SWIFT_LINK_FLAGS = $(SWIFTFLAGS) -Xlinker /debug
+# /debug turns on incremental linking, whose Edit-and-Continue padding breaks
+# the Swift metadata sections. Turn it off here rather than in SWIFTFLAGS,
+# which the Makefile of a library without debug info replaces.
+# See https://github.com/swiftlang/swift/issues/88566 for details.
+SWIFT_LINK_FLAGS = $(SWIFTFLAGS) -Xlinker /debug -Xlinker /INCREMENTAL:NO
 # link.exe names the import library of a.out a.lib, which is also the import
 # library of a module named A, and refuses to overwrite an input.
 SWIFT_EXE_LINK_FLAGS = -Xlinker /IMPLIB:$(EXE).lib
