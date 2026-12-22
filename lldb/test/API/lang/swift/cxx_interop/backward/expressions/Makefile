@@ -7,11 +7,11 @@ SWIFT_SOURCES := swift-types.swift
 CXX_SOURCES := main.cpp
 SWIFT_CXX_INTEROP := 1
 SWIFTFLAGS_EXTRAS = -Xcc -I$(SRCDIR) -parse-as-library
-# On Windows bare -g emits CodeView, but this test (and the Swift side) use
-# DWARF, so lldb could not resolve source breakpoints in main.cpp. Match the
-# harness default (-gdwarf) there; leave other platforms unchanged.
+# On Windows, bare -g emits CodeView, so the DWARF variant could not resolve
+# source breakpoints in main.cpp. Use the flags of the variant (-gdwarf, or
+# CodeView for PDB); leave other platforms unchanged.
 ifeq "$(OS)" "Windows_NT"
-CFLAGS = -I. -gdwarf
+CFLAGS = -I. $(DEBUG_INFO_FLAG)
 else
 CFLAGS = -I. -g
 endif
