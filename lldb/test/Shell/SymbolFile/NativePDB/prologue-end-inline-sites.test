@@ -2,7 +2,8 @@
 # REQUIRES: lld, x86
 
 # Test that DbgStart/DbgEnd of main mark line entries of its inline sites.
-# The start run puts both at entry starts, the mid run in the middle of entries.
+# The start run puts both at entry starts, the mid run in the middle of entries,
+# and the frameless run leaves both 0 but gives main no frame.
 # The sed patterns match only the DbgStart/DbgEnd fields of main, once each.
 
 # RUN: sed -e 's/0 *# Offset after prologue/0xc/' \
@@ -20,6 +21,16 @@
 # RUN: lld-link -debug:full -nodefaultlib -entry:main -base:0x140000000 %t.mid.obj -out:%t.mid.exe
 # RUN: %lldb -f %t.mid.exe -b -o "image dump line-table a.cpp -v" \
 # RUN:     2>&1 | FileCheck %s --check-prefix=MID
+
+# A procedure without a frame has no prologue: its DbgStart of 0 is where its
+# body starts, not an offset that the producer left out.
+
+# RUN: sed -e 's/56 *# FrameSize/0 # FrameSize/' \
+# RUN:     %p/Inputs/inline_sites.s > %t.frameless.s
+# RUN: llvm-mc -triple=x86_64-windows-msvc --filetype=obj %t.frameless.s > %t.frameless.obj
+# RUN: lld-link -debug:full -nodefaultlib -entry:main -base:0x140000000 %t.frameless.obj -out:%t.frameless.exe
+# RUN: %lldb -f %t.frameless.exe -b -o "image dump line-table a.cpp -v" \
+# RUN:     -o "break set -n main" 2>&1 | FileCheck %s --check-prefix=FRAMELESS
 
 # START:      (lldb) image dump line-table a.cpp -v
 # START-NEXT: Line table
@@ -48,3 +59,10 @@
 # MID:      0x000000014000103d: /tmp/a.cpp:4
 # MID-NEXT: 0x000000014000103f: /tmp/a.h:20{{ *$}}
 # MID-NEXT: 0x0000000140001044: /tmp/a.h:8
+
+# FRAMELESS:      (lldb) image dump line-table a.cpp -v
+# FRAMELESS-NEXT: Line table
+# FRAMELESS-NEXT: 0x0000000140001000: /tmp/a.cpp:2, is_prologue_end = TRUE
+# FRAMELESS-NEXT: 0x0000000140001004: /tmp/a.h:5, is_start_of_statement = TRUE, is_prologue_end = TRUE
+# FRAMELESS:      (lldb) break set -n main
+# FRAMELESS-NEXT: Breakpoint 1: where = {{.*}}`main at a.cpp:2, address = 0x0000000140001000
