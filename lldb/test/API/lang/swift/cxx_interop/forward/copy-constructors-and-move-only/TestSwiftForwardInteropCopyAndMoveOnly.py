@@ -29,7 +29,9 @@ class TestSwiftForwardInteropCopyAndMoveOnly(TestBase):
         )
 
     @swiftClangImporterTest
-    @expectedFailureAll(debug_info=["pdb"])
+    # With PDB debug info, the noclang variant fails with "1 not greater than
+    # 1" in some runs and passes in others.
+    @skipIf(debug_info=["pdb"])
     def test_working(self):
         self.launch()
         self.expect_var_path("copyCounted.value", value="1")

@@ -64,7 +64,6 @@ class TestSwiftForwardInteropExpressions(TestBase):
     @skipIf(setting=("symbols.use-swift-clangimporter", "false"))  # rdar://106871275
     @skipEmbeddedSwift # rdar://185128962 (Embedded Swift: po falls back to p, so object-description output is unavailable)
     @swiftClangImporterTest
-    @expectedFailureAll(debug_info=["pdb"])
     def test_po_base_class_fields(self):
         self.setup("Break here")
 
