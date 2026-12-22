@@ -1240,7 +1240,7 @@ TypeSP SymbolFileNativePDB::CreateAndCacheType(PdbTypeSymId type_id) {
   TypeSP result = CreateType(best_decl_id, ct);
   if (!result)
     return nullptr;
-  if (Type::Payload payload = ast_builder->GetTypePayload(ct))
+  if (Type::Payload payload = ast_builder->GetTypePayload(best_decl_id, ct))
     result->SetPayload(payload);
 
   uint64_t best_uid = toOpaqueUid(best_decl_id);

@@ -90,8 +90,9 @@ public:
                              lldb::TypeSP target_type) override;
 
   /// The TypePayloadSwift of `ct`, from the annotations that IRGen gives the
-  /// type, as DWARFASTParserSwift reads them.
-  Type::Payload GetTypePayload(CompilerType ct) override;
+  /// type, as DWARFASTParserSwift reads them, and whether `type` is the
+  /// fixed-size buffer of a global.
+  Type::Payload GetTypePayload(PdbTypeSymId type, CompilerType ct) override;
 
   void Dump(Stream &stream, llvm::StringRef filter, bool show_color) override;
 

@@ -99,6 +99,61 @@ PdbAstBuilderSwift::MaybeUnwrapBoundGeneric(const ClassRecord &cr,
   return visitor.mangled_name;
 }
 
+namespace {
+/// Finds the type of the `contents` member of a `$swift.fixedbuffer`.
+struct FixedBufferVisitor : public TypeVisitorCallbacks {
+  std::optional<TypeIndex> contents;
+
+  llvm::Error visitKnownMember(CVMemberRecord &,
+                               DataMemberRecord &member) override {
+    if (member.Name == "contents")
+      contents = member.Type;
+    return llvm::Error::success();
+  }
+};
+} // namespace
+
+/// IRGen stores a global that it can't lay out statically, like one of an
+/// opaque or resilient type, in a fixed-size buffer, and gives it the type
+/// `$swift.fixedbuffer`: a struct with the type of the value as its member
+/// `contents`. Returns that type if `cr` is such a struct.
+static std::optional<TypeIndex> GetFixedBufferContents(const ClassRecord &cr,
+                                                       TpiStream &tpi) {
+  if (cr.hasUniqueName() || cr.Name != "$swift.fixedbuffer" ||
+      cr.FieldList.isNoneType())
+    return std::nullopt;
+  CVType field_list_cvt = tpi.getType(cr.FieldList);
+  if (field_list_cvt.kind() != LF_FIELDLIST)
+    return std::nullopt;
+  FieldListRecord field_list;
+  FixedBufferVisitor visitor;
+  if (llvm::Error err = TypeDeserializer::deserializeAs<FieldListRecord>(
+          field_list_cvt, field_list)) {
+    llvm::consumeError(std::move(err));
+    return std::nullopt;
+  }
+  if (llvm::Error err = visitMemberRecordStream(field_list.Data, visitor)) {
+    llvm::consumeError(std::move(err));
+    return std::nullopt;
+  }
+  return visitor.contents;
+}
+
+static std::optional<TypeIndex> GetFixedBufferContents(PdbTypeSymId type,
+                                                       TpiStream &tpi) {
+  if (type.index.isSimple())
+    return std::nullopt;
+  CVType cvt = tpi.getType(type.index);
+  if (!llvm::is_contained({LF_STRUCTURE, LF_CLASS}, cvt.kind()))
+    return std::nullopt;
+  ClassRecord cr;
+  if (llvm::Error err = TypeDeserializer::deserializeAs<ClassRecord>(cvt, cr)) {
+    llvm::consumeError(std::move(err));
+    return std::nullopt;
+  }
+  return GetFixedBufferContents(cr, tpi);
+}
+
 // The definition of a type such as `$sxD` lacks the unique name of its forward
 // declaration and is named by its mangled name, which CodeView qualifies with
 // the enclosing types (`a::Outer::$s1a5OuterV5InnerVyx_GD`).
@@ -140,7 +195,8 @@ bool PdbAstBuilderSwift::IsSwiftType(PdbTypeSymId type, TpiStream &tpi) {
   llvm::cantFail(TypeDeserializer::deserializeAs<ClassRecord>(cvt, cr));
   if (cr.hasUniqueName())
     return swift::Demangle::isSwiftSymbol(cr.UniqueName);
-  if (!GetMangledRecordName(cr.Name).empty())
+  if (!GetMangledRecordName(cr.Name).empty() ||
+      GetFixedBufferContents(cr, tpi))
     return true;
   auto unwrapped = MaybeUnwrapBoundGeneric(cr, tpi);
   // Deserialization failed.
@@ -176,6 +232,10 @@ CompilerType PdbAstBuilderSwift::CreateType(PdbTypeSymId type,
                      "Failed to deserialize ClassRecord: {0}");
       return {};
     }
+    // Like DWARFASTParserSwift, give a global in a fixed-size buffer the type
+    // of its value. GetTypePayload says it is in a buffer.
+    if (std::optional<TypeIndex> contents = GetFixedBufferContents(cr, tpi))
+      return GetOrCreateType(PdbTypeSymId(*contents, false));
     if (cr.hasUniqueName()) {
       decorated = cr.UniqueName;
     } else if (llvm::StringRef name = GetMangledRecordName(cr.Name);
@@ -326,12 +386,15 @@ PdbAstBuilderSwift::GetCompilerContextForType(PdbTypeSymId id) {
   return context;
 }
 
-Type::Payload PdbAstBuilderSwift::GetTypePayload(CompilerType ct) {
+Type::Payload PdbAstBuilderSwift::GetTypePayload(PdbTypeSymId type,
+                                                 CompilerType ct) {
   SymbolFileNativePDB *pdb = GetSymbolFile();
   ConstString mangled = ct.GetMangledTypeName();
   if (!pdb || !mangled)
     return 0;
   TypePayloadSwift payload;
+  if (GetFixedBufferContents(type, pdb->GetIndex().tpi()))
+    payload.SetOption(TypePayloadSwift::Options::FixedValueBuffer);
   for (llvm::StringRef annotation : pdb->GetTopLevelEnvValues(
            ("annotation." + mangled.GetStringRef()).str())) {
     if (annotation == "swift.MarkerProtocol")
