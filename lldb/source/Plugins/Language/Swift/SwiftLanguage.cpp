@@ -1082,8 +1082,17 @@ ExtractSwiftTypeNameFromCxxInteropType(CompilerType type) {
 
     const auto *typedef_type =
         llvm::dyn_cast<clang::TypedefType>(var_decl->getType());
-    if (!typedef_type)
+    if (!typedef_type) {
+      // CodeView has no typedef types: the member has the typedef's
+      // underlying type, char. The typedef is still a nested type of the
+      // record, so take the one that a Swift mangled name names.
+      for (auto *nested_decl : record_decl->decls())
+        if (auto *typedef_decl =
+                llvm::dyn_cast<clang::TypedefNameDecl>(nested_decl))
+          if (swift::Demangle::isMangledName(typedef_decl->getName()))
+            return typedef_decl->getName();
       break;
+    }
 
     auto *decl = typedef_type->getDecl();
     if (!decl)
@@ -1113,6 +1122,10 @@ static CompilerType ExtractSwiftTypeFromCxxInteropTypeName(
           return {};
 
         CompilerType templated_type = type.GetTypeTemplateArgument(index);
+        // CodeView spells the template arguments of a class only in its name,
+        // so the class may have none to bind the parameter to.
+        if (!templated_type)
+          return {};
         CompilerType substituted_type = ExtractSwiftTypeFromCxxInteropTypeName(
             templated_type,
             ExtractSwiftTypeNameFromCxxInteropType(templated_type), ts,
