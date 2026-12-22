@@ -37,6 +37,7 @@
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringExtras.h"
+#include "llvm/ADT/StringSet.h"
 #include "llvm/DebugInfo/CodeView/CVRecord.h"
 #include "llvm/DebugInfo/CodeView/CVTypeVisitor.h"
 #include "llvm/DebugInfo/CodeView/DebugLinesSubsection.h"
@@ -606,10 +607,13 @@ FindLinkageNameLabel(const CompilandIndexItem &cci, uint32_t proc_offset,
   return std::nullopt;
 }
 
-/// Whether an S_ENVBLOCK in the procedure at \p proc_offset in \p cci says
-/// that the function throws ("thrown-type"), like a DW_TAG_thrown_type.
-static bool IsThrowingFunction(const CompilandIndexItem &cci,
-                               uint32_t proc_offset) {
+/// Returns the keys of the S_ENVBLOCK records of the procedure at
+/// \p proc_offset in \p cci. Compilers say there what S_GPROC32 has no field
+/// for: that the function throws ("thrown-type"), like a DW_TAG_thrown_type,
+/// or that debuggers step through it ("trampoline"), like a DW_AT_trampoline.
+static llvm::StringSet<> GetProcedureEnvKeys(const CompilandIndexItem &cci,
+                                             uint32_t proc_offset) {
+  llvm::StringSet<> keys;
   CVSymbolArray syms =
       limitSymbolArrayToScope(cci.m_debug_stream.getSymbolArray(), proc_offset);
   syms.drop_front();
@@ -626,10 +630,9 @@ static bool IsThrowingFunction(const CompilandIndexItem &cci,
       continue;
     }
     for (size_t i = 0; i + 1 < env.Fields.size(); i += 2)
-      if (env.Fields[i] == "thrown-type")
-        return true;
+      keys.insert(env.Fields[i]);
   }
-  return false;
+  return keys;
 }
 
 /// Returns the key/value pairs of the S_ENVBLOCK records that follow the def
@@ -790,10 +793,11 @@ lldb::FunctionSP SymbolFileNativePDB::CreateFunction(PdbCompilandSymId func_id,
     }
   }
 
+  llvm::StringSet<> env_keys = GetProcedureEnvKeys(*cci, func_id.offset);
   FunctionSP func_sp = std::make_shared<Function>(
       &comp_unit, toOpaqueUid(func_id), func_type_uid, mangled, func_type.get(),
       func_addr, AddressRanges{AddressRange(func_addr, sol.length)},
-      IsThrowingFunction(*cci, func_id.offset));
+      env_keys.contains("thrown-type"), env_keys.contains("trampoline"));
 
   comp_unit.AddFunction(func_sp);
   if (func_type && ast_builder)
