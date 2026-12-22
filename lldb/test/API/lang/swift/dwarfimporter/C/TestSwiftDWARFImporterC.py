@@ -37,6 +37,8 @@ class TestSwiftDWARFImporterC(lldbtest.TestBase):
     @skipIf(archs=['ppc64le'], bugnumber='SR-10214')
     @swiftClangImporterTest
     @skipEmbeddedSwiftOnWindows
+    # With PDB debug info, the C enum CMYK has no definition in the PDB
+    # ("<missing debug info for Clang type \"CMYK\">").
     @expectedFailureAll(debug_info=["pdb"])
     def test_dwarf_importer(self):
         self.build()
@@ -74,6 +76,8 @@ class TestSwiftDWARFImporterC(lldbtest.TestBase):
     @skipIf(archs=['ppc64le'], bugnumber='SR-10214')
     @skipEmbeddedSwiftOnWindows
     @swiftClangImporterTest
+    # With PDB debug info, the C enum CMYK has no definition in the PDB
+    # ("<missing debug info for Clang type \"CMYK\">").
     @expectedFailureAll(debug_info=["pdb"])
     def test_dwarf_importer_exprs(self):
         self.build()
@@ -102,7 +106,6 @@ class TestSwiftDWARFImporterC(lldbtest.TestBase):
     @swiftClangImporterTest
     @skipEmbeddedSwiftOnWindows
     @skipIf(setting=('symbols.use-swift-clangimporter', 'false'))
-    @expectedFailureAll(debug_info=["pdb"])
     def test_negative(self):
         lldb.SBDebugger.MemoryPressureDetected()
         self.runCmd("settings set symbols.use-swift-dwarfimporter false")
