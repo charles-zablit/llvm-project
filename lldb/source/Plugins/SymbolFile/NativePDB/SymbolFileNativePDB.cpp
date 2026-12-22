@@ -1786,11 +1786,14 @@ uint32_t SymbolFileNativePDB::ResolveSymbolContext(
 /// table.
 ///
 /// The procedure record has them as the offsets DbgStart and DbgEnd. Either
-/// is 0 if the producer didn't provide it.
+/// is 0 if the producer didn't provide it, except that a procedure without a
+/// frame (\p frameless) has no prologue: its DbgStart of 0 is where its body
+/// starts.
 void SymbolFileNativePDB::MarkPrologueAndEpilogue(LineSet &line_set,
                                                   lldb::addr_t func_addr,
                                                   const ProcSym &proc,
-                                                  bool is_arm64) {
+                                                  bool is_arm64,
+                                                  bool frameless) {
   auto entry_containing = [&](lldb::addr_t addr) {
     auto it = line_set.upper_bound(
         LineTable::Entry(addr, 0, 0, 0, false, false, false, false, false));
@@ -1802,7 +1805,7 @@ void SymbolFileNativePDB::MarkPrologueAndEpilogue(LineSet &line_set,
     return it;
   };
 
-  if (proc.DbgStart != 0 && proc.DbgStart < proc.CodeSize) {
+  if ((proc.DbgStart != 0 || frameless) && proc.DbgStart < proc.CodeSize) {
     lldb::addr_t addr = func_addr + proc.DbgStart;
     auto it = entry_containing(addr);
     if (it != line_set.end()) {
@@ -1817,8 +1820,8 @@ void SymbolFileNativePDB::MarkPrologueAndEpilogue(LineSet &line_set,
       //   ldr  w8, [sp]         ; first line of the body
       auto first = entry_containing(func_addr);
       auto body = line_set.end();
-      if (is_arm64 && first != line_set.end() && it->line == first->line &&
-          it->file_idx == first->file_idx) {
+      if (is_arm64 && !frameless && first != line_set.end() &&
+          it->line == first->line && it->file_idx == first->file_idx) {
         lldb::addr_t func_end = func_addr + proc.CodeSize;
         for (auto next = std::next(it); next != line_set.end(); ++next) {
           if (next->is_terminal_entry || next->file_addr >= func_end)
@@ -1990,8 +1993,20 @@ bool SymbolFileNativePDB::ParseLineTable(CompileUnit &comp_unit) {
     Address func_base(file_vm_addr, comp_unit.GetModule()->GetSectionList());
     PdbCompilandSymId func_id{modi, record_offset};
 
-    // Iterate all S_INLINESITEs in the function.
+    // Iterate all S_INLINESITEs in the function, and see whether its
+    // S_FRAMEPROC describes no frame at all.
+    bool frameless = false;
     auto parse_inline_sites = [&](SymbolKind kind, PdbCompilandSymId id) {
+      if (kind == S_FRAMEPROC) {
+        FrameProcSym frame_proc(SymbolRecordKind::FrameProcSym);
+        if (llvm::Error error = SymbolDeserializer::deserializeAs<FrameProcSym>(
+                m_index->ReadSymbolRecord(id), frame_proc))
+          llvm::consumeError(std::move(error));
+        else
+          frameless = frame_proc.TotalFrameBytes == 0 &&
+                      frame_proc.BytesOfCalleeSavedRegisters == 0;
+        return false;
+      }
       if (kind != S_INLINESITE)
         return false;
 
@@ -2012,9 +2027,9 @@ bool SymbolFileNativePDB::ParseLineTable(CompileUnit &comp_unit) {
     };
     ParseSymbolArrayInScope(func_id, parse_inline_sites);
 
-    MarkPrologueAndEpilogue(line_set, file_vm_addr, proc,
-                            m_index->dbi().getMachineType() ==
-                                PDB_Machine::Arm64);
+    MarkPrologueAndEpilogue(
+        line_set, file_vm_addr, proc,
+        m_index->dbi().getMachineType() == PDB_Machine::Arm64, frameless);
 
     // Jump to the end of the function record.
     iter = syms.at(getScopeEndOffset(func_record));
