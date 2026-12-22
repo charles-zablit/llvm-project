@@ -3685,6 +3685,17 @@ void CodeViewDebug::emitDebugInfoForUDTs(
            "getCompleteTypeIndex found new UDTs!");
     emitNullTerminatedSymbolName(OS, UDT.first);
     endSymbolRecord(UDTRecordEnd);
+
+    // BEGIN SWIFT
+    // The S_UDT of a type alias has the type that the alias desugars to. For
+    // a Swift type alias of another, name the other one, which DWARF gives as
+    // the DW_AT_type of the DW_TAG_typedef.
+    if (CurrentSourceLanguage == SourceLanguage::Swift &&
+        T->getTag() == dwarf::DW_TAG_typedef)
+      emitEnvBlock(
+          {{"type-alias." + UDT.first,
+            getSwiftTypeAliasName(cast<DIDerivedType>(T)->getBaseType())}});
+    // END SWIFT
   }
 }
 
