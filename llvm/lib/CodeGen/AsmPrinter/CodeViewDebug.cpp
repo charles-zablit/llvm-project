@@ -1009,6 +1009,14 @@ void CodeViewDebug::emitBuildInfo() {
 }
 
 void CodeViewDebug::emitNamespaces() {
+  // BEGIN SWIFT
+  // The namespaces that the types of a Swift compile unit are in are those of
+  // the C++ types it imports and the private discriminators of its files. lldb
+  // takes each S_UNAMESPACE of a Swift compile unit for an imported module, so
+  // emit only the imports.
+  if (CurrentSourceLanguage == SourceLanguage::Swift)
+    Namespaces.clear();
+  // END SWIFT
   auto AddNamespaces = [&](const DINode *Node) {
     const DIScope *S = dyn_cast_or_null<DIScope>(Node);
     if (const auto *V = dyn_cast_or_null<DIVariable>(Node))
