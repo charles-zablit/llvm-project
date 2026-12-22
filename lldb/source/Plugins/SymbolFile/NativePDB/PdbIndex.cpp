@@ -205,8 +205,17 @@ std::optional<TypeIndex> PdbIndex::FindTagRecord(llvm::StringRef name) {
       CVType cvt = types.getType(*ti);
       if (!IsTagRecord(cvt))
         continue;
-      auto [it, inserted] =
-          m_tag_records->try_emplace(CVTagRecord::create(cvt).name(), *ti);
+      CVTagRecord tag = CVTagRecord::create(cvt);
+      // BEGIN SWIFT
+      // A Swift record has the name of the C++ class that wraps its type in
+      // C++ interop, which is what a C++ name, like that of a template
+      // argument, means.
+      if (tag.asTag().hasUniqueName() &&
+          (tag.asTag().getUniqueName().starts_with("$s") ||
+           tag.asTag().getUniqueName().starts_with("$e")))
+        continue;
+      // END SWIFT
+      auto [it, inserted] = m_tag_records->try_emplace(tag.name(), *ti);
       // Prefer the definition over a declaration.
       if (!inserted && !IsForwardRefUdt(cvt))
         it->second = *ti;
