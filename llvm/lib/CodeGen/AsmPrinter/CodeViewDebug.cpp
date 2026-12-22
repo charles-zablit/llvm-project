@@ -3845,7 +3845,12 @@ void CodeViewDebug::emitDebugInfoForRetainedTypes() {
     for (auto *Ty : cast<DICompileUnit>(Node)->getRetainedTypes()) {
       if (DIType *RT = dyn_cast<DIType>(Ty)) {
         getTypeIndex(RT);
-        // FIXME: Add to global/local DTU list.
+        // Lowering a class, a union or a typedef records its UDT, but lowering
+        // an enum doesn't, and link.exe leaves out of the PDB the type records
+        // that no symbol refers to. Give a retained enum an S_UDT, as MSVC
+        // gives one to the enums it describes, or the PDB has no record of it.
+        if (RT->getTag() == dwarf::DW_TAG_enumeration_type)
+          addToUDTs(RT);
       }
     }
   }
