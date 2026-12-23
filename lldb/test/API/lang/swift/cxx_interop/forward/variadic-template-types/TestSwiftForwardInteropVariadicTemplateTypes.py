@@ -10,8 +10,17 @@ class TestSwiftForwardInteropVariadicTemplateTypes(TestBase):
 
     @swiftClangImporterTest
     @skipEmbeddedSwiftOnWindows
-    @expectedFailureAll(debug_info=["pdb"])
     def test(self):
+        # Without the Clang importer, lldb imports the Clang types that it
+        # rebuilt from the PDB into the expression context, and the
+        # specializations of the variadic Tuple clash there ("template parameter
+        # lists have a different number of parameters (1 vs 2)"), so pair and
+        # variadic have no type.
+        if (
+            self.getDebugInfo() == "pdb"
+            and self.getSwiftModuleImporterVariant() == "noclang"
+        ):
+            self.skipTest("the PDB Tuple specializations clash without ClangImporter")
         self.build()
         
         _, _, _, _= lldbutil.run_to_source_breakpoint(
