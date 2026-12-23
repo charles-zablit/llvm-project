@@ -74,6 +74,11 @@ public:
   bool isReading() const {
     return (Reader != nullptr) && (Streamer == nullptr) && (Writer == nullptr);
   }
+  /// The number of bytes left in the record being read.
+  uint32_t bytesRemaining() const {
+    return Reader ? Reader->bytesRemaining() : 0;
+  }
+
   bool isWriting() const {
     return (Writer != nullptr) && (Streamer == nullptr) && (Reader == nullptr);
   }

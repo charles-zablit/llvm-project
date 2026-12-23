@@ -25,6 +25,23 @@ struct MapGap {
 };
 }
 
+/// Maps the gaps at the end of a def range record. Unlike mapVectorTail, don't
+/// take a byte of 0xF0 or more for record padding when reading: the first byte
+/// of a gap is the low byte of its offset, which can be anything. Read gaps
+/// while a whole one is left.
+static Error mapGaps(CodeViewRecordIO &IO,
+                     std::vector<LocalVariableAddrGap> &Gaps) {
+  if (!IO.isReading())
+    return IO.mapVectorTail(Gaps, MapGap());
+  while (IO.bytesRemaining() >= sizeof(LocalVariableAddrGap)) {
+    LocalVariableAddrGap Gap;
+    if (auto EC = MapGap()(IO, Gap))
+      return EC;
+    Gaps.push_back(Gap);
+  }
+  return Error::success();
+}
+
 static Error mapLocalVariableAddrRange(CodeViewRecordIO &IO,
                                        LocalVariableAddrRange &Range) {
   error(IO.mapInteger(Range.OffsetStart));
@@ -231,7 +248,7 @@ Error SymbolRecordMapping::visitKnownRecord(
 
   error(IO.mapObject(DefRangeFramePointerRel.Hdr.Offset));
   error(mapLocalVariableAddrRange(IO, DefRangeFramePointerRel.Range));
-  error(IO.mapVectorTail(DefRangeFramePointerRel.Gaps, MapGap()));
+  error(mapGaps(IO, DefRangeFramePointerRel.Gaps));
 
   return Error::success();
 }
@@ -252,7 +269,7 @@ Error SymbolRecordMapping::visitKnownRecord(
   error(IO.mapObject(DefRangeRegisterRel.Hdr.Flags));
   error(IO.mapObject(DefRangeRegisterRel.Hdr.BasePointerOffset));
   error(mapLocalVariableAddrRange(IO, DefRangeRegisterRel.Range));
-  error(IO.mapVectorTail(DefRangeRegisterRel.Gaps, MapGap()));
+  error(mapGaps(IO, DefRangeRegisterRel.Gaps));
 
   return Error::success();
 }
@@ -265,7 +282,7 @@ Error SymbolRecordMapping::visitKnownRecord(
   error(IO.mapObject(DefRangeRegisterRelIndir.Hdr.BasePointerOffset));
   error(IO.mapObject(DefRangeRegisterRelIndir.Hdr.OffsetInUdt));
   error(mapLocalVariableAddrRange(IO, DefRangeRegisterRelIndir.Range));
-  error(IO.mapVectorTail(DefRangeRegisterRelIndir.Gaps, MapGap()));
+  error(mapGaps(IO, DefRangeRegisterRelIndir.Gaps));
 
   return Error::success();
 }
@@ -276,7 +293,7 @@ Error SymbolRecordMapping::visitKnownRecord(
   error(IO.mapObject(DefRangeRegister.Hdr.Register));
   error(IO.mapObject(DefRangeRegister.Hdr.MayHaveNoName));
   error(mapLocalVariableAddrRange(IO, DefRangeRegister.Range));
-  error(IO.mapVectorTail(DefRangeRegister.Gaps, MapGap()));
+  error(mapGaps(IO, DefRangeRegister.Gaps));
 
   return Error::success();
 }
@@ -288,7 +305,7 @@ Error SymbolRecordMapping::visitKnownRecord(
   error(IO.mapObject(DefRangeSubfieldRegister.Hdr.MayHaveNoName));
   error(IO.mapObject(DefRangeSubfieldRegister.Hdr.OffsetInParent));
   error(mapLocalVariableAddrRange(IO, DefRangeSubfieldRegister.Range));
-  error(IO.mapVectorTail(DefRangeSubfieldRegister.Gaps, MapGap()));
+  error(mapGaps(IO, DefRangeSubfieldRegister.Gaps));
 
   return Error::success();
 }
@@ -299,7 +316,7 @@ Error SymbolRecordMapping::visitKnownRecord(
   error(IO.mapInteger(DefRangeSubfield.Program));
   error(IO.mapInteger(DefRangeSubfield.OffsetInParent));
   error(mapLocalVariableAddrRange(IO, DefRangeSubfield.Range));
-  error(IO.mapVectorTail(DefRangeSubfield.Gaps, MapGap()));
+  error(mapGaps(IO, DefRangeSubfield.Gaps));
 
   return Error::success();
 }
@@ -309,7 +326,7 @@ Error SymbolRecordMapping::visitKnownRecord(CVSymbol &CVR,
 
   error(IO.mapInteger(DefRange.Program));
   error(mapLocalVariableAddrRange(IO, DefRange.Range));
-  error(IO.mapVectorTail(DefRange.Gaps, MapGap()));
+  error(mapGaps(IO, DefRange.Gaps));
 
   return Error::success();
 }
