@@ -10,7 +10,6 @@ import lldbsuite.test.lldbutil as lldbutil
 
 class TestSwiftInlinedFunctionNameBacktrace(TestBase):
     @swiftTest
-    @expectedFailureAll(debug_info=["pdb"])
     def test_inlined_function_names_in_backtrace(self):
         self.build()
         _, _, thread, _ = lldbutil.run_to_name_breakpoint(self, "baz")
@@ -31,13 +30,16 @@ class TestSwiftInlinedFunctionNameBacktrace(TestBase):
         baz_line = line_number("main.swift", "return a * 2")
         foo_line = line_number("main.swift", "return a * b * baz(a)")
         bar_line = line_number("main.swift", "let result = foo(4, 5)")
+        # Swift gives CodeView no columns, as clang does for C++.
+        column = "" if self.getDebugInfo() == "pdb" else r":\d+"
         self.expect(
             "thread backtrace",
             patterns=[
-                r"frame #0: .*`baz\(a=.*\) at main\.swift:%d:\d+ \[opt\]" % baz_line,
-                r"frame #1: .*`foo\(a=.*, b=.*\) at main\.swift:%d:\d+ \[opt\] \[inlined\]"
-                % foo_line,
-                r"frame #2: .*`bar\(\) at main\.swift:%d:\d+ \[opt\] \[inlined\]"
-                % bar_line,
+                r"frame #0: .*`baz\(a=.*\) at main\.swift:%d%s \[opt\]"
+                % (baz_line, column),
+                r"frame #1: .*`foo\(a=.*, b=.*\) at main\.swift:%d%s \[opt\] \[inlined\]"
+                % (foo_line, column),
+                r"frame #2: .*`bar\(\) at main\.swift:%d%s \[opt\] \[inlined\]"
+                % (bar_line, column),
             ],
         )
