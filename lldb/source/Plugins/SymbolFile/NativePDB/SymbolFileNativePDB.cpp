@@ -2326,9 +2326,14 @@ void SymbolFileNativePDB::ParseInlineSite(PdbCompilandSymId id,
   bool is_prologue_end = true;
 
   auto update_code_offset = [&](uint32_t code_delta) {
-    if (!code_offset_base)
+    if (!code_offset_base) {
       code_offset_base = code_offset;
-    else if (!code_offset_end)
+      // The code that no annotation gave a line yet has the line the inlinee
+      // starts at, as code at the line its function starts at gets no
+      // ChangeLineOffset.
+      if (!cur_line_offset)
+        cur_line_offset = line_offset;
+    } else if (!code_offset_end)
       code_offset_end = *code_offset_base + code_delta;
   };
   auto update_line_offset = [&](int32_t line_delta) {
@@ -2363,9 +2368,10 @@ void SymbolFileNativePDB::ParseInlineSite(PdbCompilandSymId id,
       is_terminal_entry = true;
       break;
     case BinaryAnnotationsOpCode::ChangeCodeOffsetAndLineOffset:
+      // The line is that of the code at the new offset.
       code_offset += annot.U1;
-      update_code_offset(annot.U1);
       update_line_offset(annot.S1);
+      update_code_offset(annot.U1);
       break;
     case BinaryAnnotationsOpCode::ChangeCodeLengthAndCodeOffset:
       code_offset += annot.U2;

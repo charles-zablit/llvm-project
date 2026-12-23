@@ -1,0 +1,22 @@
+# clang-format off
+# REQUIRES: lld, x86
+
+# Test that the code at the start of an inline site has the line its inlinee
+# starts at when no annotation changes the line first. The sed patterns make
+# Namespace2::Class2::func start at c.h:5, the line of its first instruction,
+# so its inline site starts with a ChangeCodeOffset and no ChangeLineOffset.
+
+# RUN: sed -e 's/cv_inline_linetable[[:space:]]*3 4 4 /cv_inline_linetable 3 4 5 /' \
+# RUN:     -e '/Inlined function func starts at/,/Starting line number/s/long[[:space:]]*4 /long 5 /' \
+# RUN:     %p/Inputs/inline_sites.s > %t.s
+# RUN: llvm-mc -triple=x86_64-windows-msvc --filetype=obj %t.s > %t.obj
+# RUN: lld-link -debug:full -nodefaultlib -entry:main -base:0x140000000 %t.obj -out:%t.exe
+# RUN: %lldb -f %t.exe -b -o "image dump line-table a.cpp -v" -o "b c.h:5" \
+# RUN:     2>&1 | FileCheck %s
+
+# CHECK:      (lldb) image dump line-table a.cpp -v
+# CHECK:      0x000000014000102a: /tmp/c.h:5, is_start_of_statement = TRUE, is_prologue_end = TRUE
+# CHECK-NEXT: 0x0000000140001031: /tmp/c.h:6
+# CHECK-NEXT: 0x0000000140001035: /tmp/c.h:7
+# CHECK:      (lldb) b c.h:5
+# CHECK-NEXT: Breakpoint 1: where = {{.*}}`main + 42 [inlined] Namespace2::Class2::func at c.h:5, address = 0x000000014000102a
