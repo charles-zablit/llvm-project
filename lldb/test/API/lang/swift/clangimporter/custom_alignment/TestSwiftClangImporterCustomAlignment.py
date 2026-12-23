@@ -23,6 +23,10 @@ class TestSwiftClangImporterCustomAlignment(lldbtest.TestBase):
     @requireNotEmbeddedSwift
     @swiftClangImporterTest
     @skipIf(setting=('symbols.use-swift-clangimporter', 'false'))
+    # CodeView records have no alignment, so lldb gives the packed `Struct`
+    # (#pragma pack(4)) the alignment of its int64 fields, 8, and reads `v.s` at
+    # offset 8 instead of 4: field_64_1 comes out as 858993459200 (200 << 32).
+    # DWARF has the alignment, in DW_AT_alignment.
     @expectedFailureAll(debug_info=["pdb"])
     def test(self):
         self.build()

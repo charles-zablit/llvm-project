@@ -7,6 +7,9 @@ import lldbsuite.test.lldbutil as lldbutil
 class TestSwiftAnonymousClangTypes(lldbtest.TestBase):
     @swiftClangImporterTest
     @skipEmbeddedSwiftOnWindows
+    # CodeView lists the members of an anonymous struct or union as members of
+    # the record that contains it, so with PDB the first child of twoStructs is
+    # the float x, not the anonymous struct that Swift imports as a field.
     @expectedFailureAll(debug_info=["pdb"])
     def test(self):
         self.build()
