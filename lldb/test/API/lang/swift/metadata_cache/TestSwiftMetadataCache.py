@@ -43,10 +43,6 @@ class TestSwiftMetadataCache(TestBase):
         
     @requireNotEmbeddedSwift
     @swiftTest
-    # With PDB debug info, the third build fails with "LNK1104: cannot open
-    # file 'a.out'": link.exe, which links the PDB variant, can't overwrite the
-    # a.out that lldb still has open from the earlier runs.
-    @expectedFailureAll(debug_info=["pdb"])
     def test_swift_metadata_cache(self):
         """Test the swift metadata cache."""
         
@@ -95,6 +91,15 @@ class TestSwiftMetadataCache(TestBase):
         self.runCmd('c')
 
         
+        # link.exe, which links the PDB variant, writes its output in place,
+        # and can't open the a.out and a.pdb that lldb still has mapped from the
+        # runs above ("LNK1104: cannot open file 'a.out'"). Windows lets them
+        # be renamed, so move them out of the way.
+        if self.getDebugInfo() == "pdb":
+            for name in ("a.out", "a.pdb"):
+                path = self.getBuildArtifact(name)
+                os.replace(path, path + ".old")
+
         # Rebuild the "modified" program. This should have the exact same path 
         # as the original one.
         self.build(dictionary={'SWIFT_SOURCES': 'main_modified.swift'})
