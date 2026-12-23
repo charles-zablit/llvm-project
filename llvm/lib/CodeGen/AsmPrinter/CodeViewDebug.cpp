@@ -3272,6 +3272,11 @@ void CodeViewDebug::emitLocalVariableList(const FunctionInfo &FI,
         const DIType *Ty = L.DIVar->getType();
         APSInt Val(*L.ConstantValue);
         emitConstantSymbolRecord(Ty, Val, std::string(L.DIVar->getName()));
+        // BEGIN SWIFT
+        // As after an S_LOCAL, name the type alias that the S_CONSTANT lost.
+        if (CurrentSourceLanguage == SourceLanguage::Swift)
+          emitEnvBlock({{"type-alias", getSwiftTypeAliasName(Ty)}});
+        // END SWIFT
       } else {
         emitLocalVariable(FI, L);
       }
