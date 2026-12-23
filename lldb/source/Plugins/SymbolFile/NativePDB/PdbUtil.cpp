@@ -30,7 +30,7 @@ using namespace llvm::codeview;
 using namespace llvm::pdb;
 
 // The returned range list is guaranteed to be sorted and no overlaps between
-// adjacent ranges because fields in LocalVariableAddrGap are unsigned integers.
+// adjacent ranges because the start of the next range only moves forward.
 static Variable::RangeList
 MakeRangeList(const PdbIndex &index, const LocalVariableAddrRange &range,
               llvm::ArrayRef<LocalVariableAddrGap> gaps) {
@@ -40,16 +40,19 @@ MakeRangeList(const PdbIndex &index, const LocalVariableAddrRange &range,
     return {};
   lldb::addr_t end = start + range.Range;
 
+  // GapStartOffset is relative to the start of the range, not to the end of
+  // the gap before it.
+  const lldb::addr_t range_start = start;
   Variable::RangeList result;
-  while (!gaps.empty()) {
-    const LocalVariableAddrGap &gap = gaps.front();
-    lldb::addr_t gap_start = start + gap.GapStartOffset;
-    result.Append(start, gap_start - start);
-    start = gap_start + gap.Range;
-    gaps = gaps.drop_front();
+  for (const LocalVariableAddrGap &gap : gaps) {
+    lldb::addr_t gap_start = range_start + gap.GapStartOffset;
+    if (gap_start > start)
+      result.Append(start, gap_start - start);
+    start = std::max(start, gap_start + gap.Range);
   }
 
-  result.Append(start, end - start);
+  if (end > start)
+    result.Append(start, end - start);
   return result;
 }
 
