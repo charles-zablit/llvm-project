@@ -3150,6 +3150,8 @@ VariableSP SymbolFileNativePDB::CreateLocalVariable(PdbCompilandSymId scope_id,
     }
     var_info.location =
         DWARFExpressionList(module, std::move(*location_or_err), nullptr);
+    // A constant can have the type alias that its type lost, as a local can.
+    env_fields = GetLocalEnvFields(*cii, var_id.offset);
   } else {
     // Get function block.
     Block *func_block = block;
