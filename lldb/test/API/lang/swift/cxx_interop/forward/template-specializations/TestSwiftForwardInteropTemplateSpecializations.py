@@ -50,7 +50,6 @@ class TestSwiftForwardInteropTemplateSpecializations(TestBase):
         )
 
     @swiftClangImporterTest
-    @expectedFailureAll(debug_info=["pdb"])
     def test_working(self):
         self.launch()
         self.expect_var_path(
@@ -113,7 +112,6 @@ class TestSwiftForwardInteropTemplateSpecializations(TestBase):
     # (rdar://106871275).
     @skipIf(swift_module_importer=["noclang"], bugnumber="rdar://106871275")
     @swiftClangImporterTest
-    @expectedFailureAll(debug_info=["pdb"])
     def test_not_working_in_noclang(self):
         self.launch()
         self.expect_expr("wrappedInt.getValuePlusArg(1)", result_value="43")
