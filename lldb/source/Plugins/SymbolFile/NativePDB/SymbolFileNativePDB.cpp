@@ -993,7 +993,15 @@ SymbolFileNativePDB::CreateClassStructUnion(PdbTypeSymId type_id,
     LLDB_LOG_ERROR(GetLog(LLDBLog::Symbols), maybeDecl.takeError(),
                    "Failed to resolve declaration for '{1}': {0}", uname);
 
-  return MakeType(toOpaqueUid(type_id), ConstString(uname), size, nullptr,
+  // A forward reference the PDB has no definition for carries a size of 0,
+  // which says nothing about the type. Leave the size unknown, as
+  // SymbolFileDWARF does for a declaration without DW_AT_byte_size, so that
+  // consumers don't take the type for an empty one.
+  std::optional<uint64_t> byte_size;
+  if (!record.isForwardRef())
+    byte_size = size;
+
+  return MakeType(toOpaqueUid(type_id), ConstString(uname), byte_size, nullptr,
                   LLDB_INVALID_UID, Type::eEncodingIsUID, decl, ct,
                   Type::ResolveState::Forward);
 }
